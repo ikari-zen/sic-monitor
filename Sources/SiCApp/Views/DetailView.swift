@@ -255,6 +255,13 @@ private struct UsageChart: View {
     let samples: [HistorySample]
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Legend(items: [("CPU", Palette.cpu), ("GPU", Palette.gpu)])
+            chart
+        }
+    }
+
+    private var chart: some View {
         Chart {
             ForEach(samples) { s in
                 if let v = s.cpu {
@@ -272,21 +279,43 @@ private struct UsageChart: View {
             AxisMarks(values: [0, 0.5, 1]) { v in
                 AxisGridLine()
                 AxisValueLabel { if let d = v.as(Double.self) { Text(MetricFormat.percent(d)) } }
+                    .foregroundStyle(Palette.label)
             }
         }
         .chartXAxis(.hidden)
         .frame(height: Metrics.chartHeight)
-        .overlay(alignment: .topLeading) { Legend(items: [("CPU", Palette.cpu), ("GPU", Palette.gpu)]) }
     }
 }
 
 private struct RateChart: View {
-    enum Unit { case bytesPerSecond, watts }
+    enum Unit {
+        case bytesPerSecond, watts
+
+        /// 縦軸の上限の最小値。値がほぼ 0 でも線が中ほどに浮かないように、0 から始めてこの高さを取る。
+        var minimumScale: Double {
+            switch self {
+            case .bytesPerSecond: 100_000   // 100 KB/s
+            case .watts: 0.5
+            }
+        }
+    }
+
     let samples: [HistorySample]
     let unit: Unit
     let series: [(name: String, color: Color, value: KeyPath<HistorySample, Double?>)]
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if series.count > 1 { Legend(items: series.map { ($0.name, $0.color) }) }
+            chart
+        }
+    }
+
+    private var peak: Double {
+        series.flatMap { item in samples.compactMap { $0[keyPath: item.value] } }.filter(\.isFinite).max() ?? 0
+    }
+
+    private var chart: some View {
         Chart {
             ForEach(series, id: \.name) { item in
                 ForEach(samples) { s in
@@ -297,17 +326,16 @@ private struct RateChart: View {
                 }
             }
         }
+        .chartYScale(domain: 0...max(peak, unit.minimumScale))
         .chartYAxis {
             AxisMarks(values: .automatic(desiredCount: 2)) { v in
                 AxisGridLine()
                 AxisValueLabel { if let d = v.as(Double.self) { Text(format(d)) } }
+                    .foregroundStyle(Palette.label)
             }
         }
         .chartXAxis(.hidden)
         .frame(height: Metrics.chartHeight)
-        .overlay(alignment: .topLeading) {
-            if series.count > 1 { Legend(items: series.map { ($0.name, $0.color) }) }
-        }
     }
 
     private func format(_ v: Double) -> String {
@@ -329,7 +357,5 @@ private struct Legend: View {
                 }
             }
         }
-        .padding(.horizontal, 4)
-        .background(Palette.contentBackground.opacity(0.9), in: Capsule())
     }
 }
