@@ -9,6 +9,7 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     private let model = MetricsModel()
     private let monitor = Monitor(interval: .seconds(1))
+    private let notifier = AlertNotifier()
     private let forceStatusItem: Bool
     private var streamTask: Task<Void, Never>?
     private var notch: NotchController?
@@ -25,6 +26,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.screensDidWakeNotification)
         layout()
+        notifier.prepare()
         startMonitoring()
     }
 
@@ -41,6 +43,7 @@ final class AppController: NSObject, NSApplicationDelegate {
             for await snapshot in monitor.stream() {
                 guard let self else { return }
                 self.model.ingest(snapshot)
+                self.notifier.ingest(snapshot)
                 self.statusItem?.refresh()
             }
         }

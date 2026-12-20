@@ -17,6 +17,9 @@ public final class AlertNotifier {
     private var lastModified: Date?
     private var lastCheck = Date.distantPast
     private var task: Task<Void, Never>?
+    private var prepared = false
+    /// アプリが前面のときもバナーを出す。
+    private static let presenter = ForegroundPresenter()
 
     public init(store: AlertConfigStore = AlertConfigStore()) {
         self.store = store
@@ -26,14 +29,29 @@ public final class AlertNotifier {
     /// 通知を出せる環境か（.app の中か）。
     public nonisolated static var canNotify: Bool { Bundle.main.bundleIdentifier != nil }
 
+    /// 呼び出し側（GUI）の 1 本のストリームから `ingest(_:)` でスナップショットを渡す形。
+    /// `Monitor.stream()` を別に購読すると、差分コレクターが二重に呼ばれて値がずれるため、通知側では購読しない。
+    public func prepare() {
+        guard Self.canNotify, !prepared else { return }
+        prepared = true
+        reloadConfig(force: true)
+        UNUserNotificationCenter.current().delegate = Self.presenter
+        Task { await Self.requestAuthorization() }
+    }
+
+    public func ingest(_ snapshot: SystemSnapshot) {
+        guard Self.canNotify, prepared else { return }
+        handle(snapshot, now: Date())
+    }
+
+    /// 自前でストリームを購読する版（GUI 以外で、ほかに購読者がいないときだけ使う）。
     public func start(monitor: Monitor) {
         guard Self.canNotify, task == nil else { return }
-        reloadConfig(force: true)
-        Task { await Self.requestAuthorization() }
+        prepare()
         task = Task { [weak self] in
             for await snapshot in monitor.stream() {
                 guard let self else { return }
-                self.handle(snapshot, now: Date())
+                self.ingest(snapshot)
             }
         }
     }
@@ -76,5 +94,12 @@ public final class AlertNotifier {
                                             content: content, trigger: nil)
         do { try await UNUserNotificationCenter.current().add(request) }
         catch { FileHandle.standardError.write(Data("SiC Monitor: 通知を出せません: \(error)\n".utf8)) }
+    }
+}
+
+/// アプリが前面でも通知のバナーと音を出す（既定では前面だと出ない）。
+private final class ForegroundPresenter: NSObject, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
     }
 }
