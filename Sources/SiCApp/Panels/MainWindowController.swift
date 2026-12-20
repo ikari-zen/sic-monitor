@@ -32,7 +32,11 @@ final class MainWindowController {
     }
 
     /// アプリ終了時。取得を止め、nettop の子プロセスを残さない。
-    func shutdown() { processModel.shutdown() }
+    func shutdown() {
+        for token in observers { NotificationCenter.default.removeObserver(token) }
+        observers.removeAll()
+        processModel.shutdown()
+    }
 
     private func makeWindow() -> NSWindow {
         let hosting = NSHostingController(rootView: MainWindowView(model: model, processModel: processModel))
@@ -44,9 +48,15 @@ final class MainWindowController {
         window.contentMinSize = Self.minContentSize
         window.setContentSize(Self.defaultContentSize)
         window.setFrameAutosaveName("MainWindow")
-        for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.willCloseNotification,
-                     NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
-            observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] note in
+        // 取得を止めるのは「閉じる・隠す・畳む」だけ。Space の切り替えや他のウィンドウの陰では止めない
+        // （そのたびに nettop を起動し直さない）。
+        let names: [(Notification.Name, AnyObject?)] = [
+            (NSWindow.willCloseNotification, window), (NSWindow.didMiniaturizeNotification, window),
+            (NSWindow.didDeminiaturizeNotification, window),
+            (NSApplication.didHideNotification, NSApp), (NSApplication.didUnhideNotification, NSApp),
+        ]
+        for (name, object) in names {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] note in
                 let closing = note.name == NSWindow.willCloseNotification
                 MainActor.assumeIsolated { closing ? self?.windowClosed() : self?.updateVisibility() }
             })
@@ -58,11 +68,10 @@ final class MainWindowController {
         processModel.windowClosed(resetToOverview: Self.resetsToOverviewOnClose)
     }
 
-    /// 見えている（閉じても隠れても畳まれてもいない）ときだけ取得する。
+    /// 見えている（閉じても畳まれてもアプリを隠してもいない）ときだけ取得する。
     private func updateVisibility() {
         guard let window else { return }
-        let visible = window.isVisible && !window.isMiniaturized
-            && window.occlusionState.contains(.visible)
+        let visible = window.isVisible && !window.isMiniaturized && !NSApp.isHidden
         processModel.setWindowVisible(visible)
     }
 }

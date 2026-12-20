@@ -478,7 +478,7 @@ private struct SelectableSection: ViewModifier {
             .buttonStyle(.plain)
             .onHover { isHovering = $0 }
             .help("クリックでプロセスを表示")
-            .accessibilityLabel("\(resource.title) を使っているプロセスを表示")
+            .accessibilityHint("\(resource.title) を使っているプロセスを表示")
             .accessibilityAddTraits(.isButton)
         } else {
             content

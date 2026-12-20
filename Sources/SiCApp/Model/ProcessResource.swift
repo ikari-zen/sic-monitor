@@ -63,7 +63,7 @@ extension ProcessResource {
             return DetailSampler(sample: { await DetailSampler.wrap { .gpu(try await c.sample()) } }, stop: {})
         case .ane:
             let c = ANEProcessCollector()
-            return DetailSampler(sample: { await DetailSampler.wrap { .ane(try await c.sample()) } }, stop: {})
+            return DetailSampler(sample: { await DetailSampler.wrap { .ane(await c.sample()) } }, stop: {})
         case .network:
             let c = NetworkProcessCollector()
             return DetailSampler(

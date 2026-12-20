@@ -9,11 +9,16 @@ struct ProcessDetailView: View {
 
     private static let aneNotice = "ANE の使用率ではありません。ANE 用に確保されたメモリ量と、ANE を開いているプロセスの一覧です。"
     private static let unavailableNotice = "取得できません（OS の更新で変わった可能性）"
+    private static let networkNotice = "このプロセス別の通信量の取得は CPU を多く使います。"
+    private static let emptyNotice = "該当なし"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
             if resource == .ane { aneSummary }
+            if resource == .network {
+                Text(Self.networkNotice).font(.caption).foregroundStyle(Palette.label)
+            }
             content
         }
         .padding(16)
@@ -74,20 +79,32 @@ struct ProcessDetailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         case .processes(let s):
             if s.isBaseline { measuring } else {
-                ProcessTable(resource: resource, rows: resource.top(s.processes))
+                list(resource.top(s.processes)) { ProcessTable(resource: resource, rows: $0) }
                 unreadable(s.unreadableCount)
             }
         case .gpu(let s):
             if s.isBaseline { measuring } else {
-                GPUTable(rows: ProcessRanking.top(s.processes, using: ProcessRanking.gpuDescending))
+                list(ProcessRanking.top(s.processes, using: ProcessRanking.gpuDescending)) { GPUTable(rows: $0) }
             }
         case .network(let s):
             if s.isBaseline { measuring } else {
-                NetworkTable(rows: ProcessRanking.top(s.processes, using: ProcessRanking.networkDescending))
+                list(ProcessRanking.top(s.processes, using: ProcessRanking.networkDescending)) { NetworkTable(rows: $0) }
             }
         case .ane(let s):
-            ANETable(rows: ProcessRanking.top(s.processes, using: ProcessRanking.aneDescending))
+            list(ProcessRanking.top(s.processes, using: ProcessRanking.aneDescending)) { ANETable(rows: $0) }
             unreadable(s.unreadableCount)
+        }
+    }
+
+    /// 表。行がなければ「該当なし」。
+    @ViewBuilder
+    private func list<Row, Table: View>(_ rows: [Row], @ViewBuilder table: ([Row]) -> Table) -> some View {
+        if rows.isEmpty {
+            Text(Self.emptyNotice)
+                .foregroundStyle(Palette.label)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            table(rows)
         }
     }
 
@@ -175,6 +192,23 @@ private struct NetworkTable: View {
 private struct ANETable: View {
     let rows: [ANEProcessUsage]
 
+    /// 色に頼らず文字でも区別する。nil は ANE のロードバランサーが見つからず、分からないとき。
+    private static func openText(_ open: Bool?) -> String {
+        switch open {
+        case true?: "● 開いている"
+        case false?: "—"
+        case nil: "不明"
+        }
+    }
+
+    private static func openLabel(_ open: Bool?) -> String {
+        switch open {
+        case true?: "ANE を開いている"
+        case false?: "ANE を開いていない"
+        case nil: "ANE を開いているか不明"
+        }
+    }
+
     var body: some View {
         Table(rows) {
             TableColumn("名前") { p in Text(p.name).lineLimit(1) }
@@ -185,8 +219,8 @@ private struct ANETable: View {
             }
             .width(min: 80, ideal: 100, max: 130)
             TableColumn("ANE を開いている") { p in
-                Text(p.hasClientOpen ? "● 開いている" : "—")
-                    .accessibilityLabel(p.hasClientOpen ? "ANE を開いている" : "開いていない")
+                Text(Self.openText(p.hasClientOpen))
+                    .accessibilityLabel(Self.openLabel(p.hasClientOpen))
             }
             .width(min: 100, ideal: 120, max: 150)
         }

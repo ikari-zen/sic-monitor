@@ -33,6 +33,7 @@ import Testing
 @Test func gpuAggregatesByPID() {
     let r = GPUProcessMath.aggregate([(609, "WindowServer", 10), (609, "", 5), (7, "", 1), (7, "x", 2)])
     #expect(r[609]?.time == 15)
+    #expect(r[609]?.count == 2)
     #expect(r[609]?.name == "WindowServer")
     #expect(r[7]?.time == 3)
     #expect(r[7]?.name == "x")
@@ -40,6 +41,8 @@ import Testing
 }
 
 @Test func gpuPercent() {
+    // 合算の跳ね（クライアントの増減）でも 100% を超えない。
+    #expect(GPUProcessMath.percent(previousNanoseconds: 0, currentNanoseconds: 5_000_000_000, elapsedSeconds: 1) == 100)
     // 1 秒の間に 0.25 秒分（250,000,000 ns）→ 25%
     #expect(GPUProcessMath.percent(previousNanoseconds: 100, currentNanoseconds: 250_000_100, elapsedSeconds: 1) == 25)
     #expect(GPUProcessMath.percent(previousNanoseconds: 9, currentNanoseconds: 1, elapsedSeconds: 1) == 0)
@@ -89,7 +92,7 @@ private func proc(_ pid: Int32, _ name: String, neural: UInt64) -> ProcessUsage 
 
 @Test func aneMerge() {
     let usages = [proc(1, "model-app", neural: 4_000), proc(2, "plain", neural: 0), proc(3, "reader", neural: 0)]
-    let clients: [(pid: Int32, name: String)] = [(3, "reader-cut"), (999, "aned"), (999, "aned")]
+    let clients: [(pid: Int32, name: String)]? = [(3, "reader-cut"), (999, "aned"), (999, "aned")]
     let rows = ANEProcessMath.merge(usages: usages, clients: clients)
     let byPID = Dictionary(uniqueKeysWithValues: rows.map { ($0.pid, $0) })
     #expect(rows.count == 3)
@@ -115,6 +118,21 @@ private func proc(_ pid: Int32, _ name: String, neural: UInt64) -> ProcessUsage 
     #expect(ProcessRanking.top(n, using: ProcessRanking.networkDescending).map(\.pid) == [2, 1])
 }
 
+ func aneMergeWithoutLoadBalancerKeepsMemoryRowsWithUnknownClient() {
+    let rows = ANEProcessMath.merge(usages: [proc(1, "model-app", neural: 4_000), proc(2, "plain", neural: 0)], clients: nil)
+    #expect(rows.count == 1)
+    #expect(rows[0].neuralFootprintBytes == 4_000)
+    #expect(rows[0].hasClientOpen == nil)
+}
+
+@Test func nettopBlockFailureNeedsMoreBadLinesThanGoodRows() {
+    #expect(!NettopParser.isBlockFailed(goodRows: 40, badLines: 1))   // 1 行の想定外では失敗にしない
+    #expect(!NettopParser.isBlockFailed(goodRows: 0, badLines: 0))
+    #expect(!NettopParser.isBlockFailed(goodRows: 3, badLines: 3))
+    #expect(NettopParser.isBlockFailed(goodRows: 3, badLines: 4))
+    #expect(NettopParser.isBlockFailed(goodRows: 0, badLines: 1))
+}
+
 // MARK: 実機（緩い条件）
 
 @Test func gpuCollectorReadsClientsOrReportsUnavailable() async {
@@ -131,11 +149,63 @@ private func proc(_ pid: Int32, _ name: String, neural: UInt64) -> ProcessUsage 
     }
 }
 
-@Test func networkCollectorStartsAndStopsChild() async throws {
+
+// MARK: nettop の起動（親が死んだら消える）
+
+/// このテストプロセスの子（sh）の下の nettop の pid。他人の nettop は数えない。
+private func ownNettopPIDs() -> [Int32] {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/bin/ps")
+    p.arguments = ["-axo", "pid=,ppid=,comm="]
+    let out = Pipe()
+    p.standardOutput = out
+    try? p.run()
+    let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    p.waitUntilExit()
+    var rows: [(pid: Int32, ppid: Int32, comm: String)] = []
+    for line in text.split(whereSeparator: \.isNewline) {
+        let f = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+        if f.count == 3, let pid = Int32(f[0]), let ppid = Int32(f[1]) { rows.append((pid, ppid, String(f[2]))) }
+    }
+    let children = Set(rows.filter { $0.ppid == getpid() }.map(\.pid))
+    return rows.filter { $0.comm.hasSuffix("nettop") && children.contains($0.ppid) }.map(\.pid)
+}
+
+/// 条件が成り立つまで（上限つきで）待つ。
+private func waitUntil(timeout: Duration = .seconds(5), _ condition: () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + timeout
+    while ContinuousClock.now < deadline {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(50))
+    }
+    return condition()
+}
+
+@Suite(.serialized)
+struct NettopChildTests {
+    /// 親が死ぬ（パイプの書き込み側が閉じる）と、terminate を呼ばなくても nettop が消える。
+/// 疑似端末の master が閉じるだけでは nettop に SIGHUP が届かないので、パイプで見ている。
+    @Test func nettopWrapperExitsWhenParentSideStdinCloses() async throws {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: NettopLauncher.shell)
+    p.arguments = NettopLauncher.arguments
+    let stdin = Pipe()
+    p.standardInput = stdin
+    p.standardOutput = FileHandle.nullDevice
+    p.standardError = FileHandle.nullDevice
+    try p.run()
+    #expect(await waitUntil { !ownNettopPIDs().isEmpty })
+    try stdin.fileHandleForWriting.close()      // 親の死と同じ（カーネルが fd を閉じる）
+    #expect(await waitUntil { ownNettopPIDs().isEmpty })
+    p.waitUntilExit()
+}
+
+    @Test func networkCollectorStartsAndStopsChild() async throws {
     let c = NetworkProcessCollector()
     try await c.start()
-    let s = try await c.sample()
-    #expect(s.isBaseline || !s.processes.isEmpty)
+    #expect(await waitUntil { !ownNettopPIDs().isEmpty })
     await c.stop()
+    #expect(await waitUntil { ownNettopPIDs().isEmpty })
     c.terminateNow()   // 2 回呼んでも安全
+}
 }

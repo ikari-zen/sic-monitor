@@ -50,13 +50,13 @@ public struct ANEProcessUsage: Codable, Sendable, Equatable, Identifiable, PIDId
     public var name: String
     /// ri_neural_footprint。読めないプロセス（root・他ユーザー）は nil。
     public var neuralFootprintBytes: UInt64?
-    /// ANE のクライアント（ロードバランサーのユーザークライアント）を開いている。
-    public var hasClientOpen: Bool
+    /// ANE のクライアント（ロードバランサーのユーザークライアント）を開いている。ロードバランサーが見つからず分からないときは nil。
+    public var hasClientOpen: Bool?
     public var id: Int32 { pid }
     /// 並べ替えの鍵（読めない・0 は同じ扱い）。
     public var neuralSortKey: UInt64 { neuralFootprintBytes ?? 0 }
-    public var clientSortKey: Int { hasClientOpen ? 1 : 0 }
-    public init(pid: Int32, name: String, neuralFootprintBytes: UInt64?, hasClientOpen: Bool) {
+    public var clientSortKey: Int { hasClientOpen == true ? 1 : 0 }
+    public init(pid: Int32, name: String, neuralFootprintBytes: UInt64?, hasClientOpen: Bool?) {
         self.pid = pid; self.name = name; self.neuralFootprintBytes = neuralFootprintBytes; self.hasClientOpen = hasClientOpen
     }
 }

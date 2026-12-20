@@ -60,7 +60,7 @@ enum PSCommand {
     }
 
     private static func ane() async throws -> ANEProcessSnapshot {
-        var snapshot = try await ANEProcessCollector().sample()
+        var snapshot = await ANEProcessCollector().sample()
         snapshot.processes = ProcessRanking.top(snapshot.processes, using: ProcessRanking.aneDescending)
         return snapshot
     }
@@ -71,7 +71,7 @@ enum PSCommand {
             let cols = [
                 String(format: "%8d", p.pid),
                 String(format: "%7.1f", p.cpuPercent),
-                pad(Renderer.bytes(Int64(clamping: p.footprintBytes)), 10),
+                pad(megabytes(p.footprintBytes), 10),
                 pad(Renderer.rate(p.diskReadBytesPerSec), 12),
                 pad(Renderer.rate(p.diskWriteBytesPerSec), 12),
                 pad(String(format: "%.2f W", p.energyWatts), 8),
@@ -97,11 +97,16 @@ enum PSCommand {
         var lines = ["ANE の使用率ではありません。ANE 用のメモリ量と、ANE を開いているプロセスです。",
                      "     PID  ANE-MEM  OPEN  NAME"]
         for p in s.processes {
-            let mem = p.neuralFootprintBytes.map { Renderer.bytes(Int64(clamping: $0)) } ?? "—"
-            lines.append(String(format: "%8d", p.pid) + " " + pad(mem, 8) + "  " + (p.hasClientOpen ? "yes" : "-") + "   " + p.name)
+            let mem = p.neuralFootprintBytes.map { megabytes($0) } ?? "—"
+            lines.append(String(format: "%8d", p.pid) + " " + pad(mem, 8) + "  " + (p.hasClientOpen.map { $0 ? "yes" : "-" } ?? "?") + "   " + p.name)
         }
         lines.append("読めないプロセス \(s.unreadableCount) 件")
         return lines
+    }
+
+    /// プロセスのメモリは MB 単位（Renderer.bytes は GB で、小さいプロセスが 0.0 GB になる）。
+    private static func megabytes(_ n: UInt64) -> String {
+        String(format: "%.0f MB", Double(n) / 1_000_000)
     }
 
     private static func pad(_ s: String, _ width: Int) -> String {

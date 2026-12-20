@@ -89,24 +89,41 @@ private func usage(_ pid: Int32, cpu: Double = 0, mem: UInt64 = 0, read: Double 
     let m = ProcessModel()
     m.setWindowVisible(true)
     m.open(.disk)
-    try await Task.sleep(for: .milliseconds(300))
-    #expect(m.data != nil)
+    #expect(await waitUntil { m.data != nil })
     m.goBack()
     #expect(m.route == .overview)
     m.setWindowVisible(false)
 }
 
-/// 自分の子プロセスの nettop の数（他の nettop には触れない）。
+
+/// このテストプロセスの子（sh）の下の nettop の数。他人の nettop は数えない。
 private func ownNettopCount() -> Int {
     let p = Process()
-    p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-    p.arguments = ["-P", String(getpid()), "-x", "nettop"]
+    p.executableURL = URL(fileURLWithPath: "/bin/ps")
+    p.arguments = ["-axo", "pid=,ppid=,comm="]
     let out = Pipe()
     p.standardOutput = out
     try? p.run()
-    p.waitUntilExit()
     let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-    return text.split(whereSeparator: \.isNewline).count
+    p.waitUntilExit()
+    var rows: [(pid: Int32, ppid: Int32, comm: String)] = []
+    for line in text.split(whereSeparator: \.isNewline) {
+        let f = line.split(separator: " ", maxSplits: 2, omittingEmptySubsequences: true)
+        if f.count == 3, let pid = Int32(f[0]), let ppid = Int32(f[1]) { rows.append((pid, ppid, String(f[2]))) }
+    }
+    let children = Set(rows.filter { $0.ppid == getpid() }.map(\.pid))
+    return rows.filter { $0.comm.hasSuffix("nettop") && children.contains($0.ppid) }.count
+}
+
+/// 条件が成り立つまで（上限つきで）待つ。
+@MainActor
+private func waitUntil(timeout: Duration = .seconds(5), _ condition: @MainActor () -> Bool) async -> Bool {
+    let deadline = ContinuousClock.now + timeout
+    while ContinuousClock.now < deadline {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(50))
+    }
+    return condition()
 }
 
 @MainActor
@@ -114,23 +131,17 @@ private func ownNettopCount() -> Int {
     let m = ProcessModel()
     m.setWindowVisible(true)
     m.open(.network)
-    try await Task.sleep(for: .milliseconds(800))
-    #expect(ownNettopCount() == 1)
+    #expect(await waitUntil { ownNettopCount() == 1 })
     m.goBack()
-    try await Task.sleep(for: .milliseconds(500))
-    #expect(ownNettopCount() == 0)
+    #expect(await waitUntil { ownNettopCount() == 0 })
 
     // 隠したとき、アプリ終了（shutdown）のときも止まる。
     m.open(.network)
-    try await Task.sleep(for: .milliseconds(800))
-    #expect(ownNettopCount() == 1)
+    #expect(await waitUntil { ownNettopCount() == 1 })
     m.setWindowVisible(false)
-    try await Task.sleep(for: .milliseconds(500))
-    #expect(ownNettopCount() == 0)
+    #expect(await waitUntil { ownNettopCount() == 0 })
     m.setWindowVisible(true)
-    try await Task.sleep(for: .milliseconds(800))
-    #expect(ownNettopCount() == 1)
+    #expect(await waitUntil { ownNettopCount() == 1 })
     m.shutdown()
-    try await Task.sleep(for: .milliseconds(500))
-    #expect(ownNettopCount() == 0)
+    #expect(await waitUntil { ownNettopCount() == 0 })
 }
