@@ -1,0 +1,335 @@
+import Charts
+import SiCCore
+import SwiftUI
+
+/// 詳細パネルの操作（ヘッダーのボタン）。
+struct DetailActions {
+    var togglePin: (() -> Void)?
+    var quit: () -> Void
+}
+
+/// 詳細パネル。外枠と操作ボタンだけ Liquid Glass、数値とグラフは不透明な地の上に置く。
+struct DetailView: View {
+    let model: MetricsModel
+    let isPinned: Bool
+    let actions: DetailActions
+
+    var body: some View {
+        GlassEffectContainer(spacing: 8) {
+            VStack(spacing: Metrics.glassFrameInset) {
+                header
+                content
+                    .padding(14)
+                    .background(Palette.contentBackground,
+                                in: RoundedRectangle(cornerRadius: Metrics.innerCornerRadius, style: .continuous))
+            }
+            .padding(Metrics.glassFrameInset)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: Metrics.outerCornerRadius, style: .continuous))
+        }
+        .frame(width: Metrics.detailWidth)
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Text(AppIdentity.appName)
+                .font(.headline)
+                .foregroundStyle(.primary)
+                .padding(.leading, 10)
+            Spacer()
+            if let togglePin = actions.togglePin {
+                Button(action: togglePin) {
+                    Image(systemName: isPinned ? "pin.fill" : "pin")
+                }
+                .buttonStyle(.glass)
+                .help(isPinned ? "固定を解除" : "開いたままにする")
+            }
+            Button(action: actions.quit) {
+                Image(systemName: "power")
+            }
+            .buttonStyle(.glass)
+            .help("\(AppIdentity.appName) を終了")
+        }
+        .padding(.top, 4)
+        .padding(.horizontal, 4)
+    }
+
+    private var content: some View {
+        let s = model.latest
+        let samples = model.samples
+        return VStack(alignment: .leading, spacing: 12) {
+            CPUSection(cpu: s?.cpu, error: s?.errors["cpu"], gpu: s?.gpu, gpuError: s?.errors["gpu"], samples: samples)
+            Divider()
+            ANESection(display: model.ane, samples: samples)
+            Divider()
+            DiskSection(disk: s?.disk, error: s?.errors["disk"], samples: samples)
+            Divider()
+            NetworkSection(network: s?.network, error: s?.errors["network"], samples: samples)
+        }
+        .foregroundStyle(.primary)
+    }
+}
+
+extension DetailView {
+    /// 幅を固定したときの高さ。パネルの frame を決めるのに使う。
+    func measuredSize(maxHeight: CGFloat) -> CGSize {
+        NSHostingController(rootView: self).sizeThatFits(in: CGSize(width: Metrics.detailWidth, height: maxHeight))
+    }
+}
+
+// MARK: - Sections
+
+private struct SectionTitle: View {
+    let title: String
+    let trailing: String?
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title).font(.subheadline.weight(.semibold))
+            Spacer()
+            if let trailing {
+                Text(trailing).font(.subheadline.monospacedDigit().weight(.semibold))
+            }
+        }
+    }
+}
+
+private struct LabeledValue: View {
+    let label: String
+    let value: String
+    var body: some View {
+        HStack(spacing: 4) {
+            Text(label).foregroundStyle(Palette.label)
+            Text(value).monospacedDigit()
+        }
+        .font(.caption)
+    }
+}
+
+private struct Unavailable: View {
+    let reason: String?
+    var body: some View {
+        Text("n/a" + (reason.map { "（\($0)）" } ?? ""))
+            .font(.caption)
+            .foregroundStyle(Palette.label)
+            .lineLimit(2)
+    }
+}
+
+private struct CPUSection: View {
+    let cpu: CPUMetrics?
+    let error: String?
+    let gpu: GPUMetrics?
+    let gpuError: String?
+    let samples: [HistorySample]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionTitle(title: "CPU", trailing: cpu.map { MetricFormat.percent($0.overall) })
+            if let cpu {
+                HStack(spacing: 12) {
+                    if let p = cpu.performance { LabeledValue(label: "P", value: MetricFormat.percent(p)) }
+                    if let e = cpu.efficiency { LabeledValue(label: "E", value: MetricFormat.percent(e)) }
+                }
+                CoreBars(cores: cpu.cores)
+            } else {
+                Unavailable(reason: error)
+            }
+            SectionTitle(title: "GPU", trailing: gpu.map { MetricFormat.percent($0.deviceUtilization) })
+            if gpu == nil { Unavailable(reason: gpuError) }
+            UsageChart(samples: samples)
+        }
+    }
+}
+
+/// コア別の使用率。P/E で色を分ける（凡例は文字で添える）。
+private struct CoreBars: View {
+    let cores: [CoreUsage]
+    private let barHeight: CGFloat = 22
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: 3) {
+            ForEach(cores, id: \.index) { core in
+                VStack(spacing: 2) {
+                    ZStack(alignment: .bottom) {
+                        RoundedRectangle(cornerRadius: 2).fill(Color.primary.opacity(0.1))
+                        RoundedRectangle(cornerRadius: 2)
+                            .fill(color(core.kind))
+                            .frame(height: barHeight * min(max(core.usage, 0), 1))
+                    }
+                    .frame(height: barHeight)
+                    Text(letter(core.kind)).font(.system(size: 8)).foregroundStyle(Palette.label)
+                }
+                .help("コア \(core.index) \(MetricFormat.percent(core.usage))")
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("コア別の使用率")
+    }
+
+    private func color(_ k: CoreKind) -> Color {
+        switch k {
+        case .performance: Palette.performanceCore
+        case .efficiency: Palette.efficiencyCore
+        case .unknown: Color.gray
+        }
+    }
+
+    private func letter(_ k: CoreKind) -> String {
+        switch k {
+        case .performance: "P"
+        case .efficiency: "E"
+        case .unknown: "?"
+        }
+    }
+}
+
+private struct ANESection: View {
+    let display: ANEDisplay
+    let samples: [HistorySample]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionTitle(title: "ANE", trailing: display.powerText ?? display.statusText)
+            HStack(spacing: 12) {
+                LabeledValue(label: "状態", value: display.statusText)
+                if display.powerText == nil, display.status != .unavailable {
+                    LabeledValue(label: "電力", value: "n/a")
+                }
+            }
+            if let reason = display.reason { Unavailable(reason: reason) }
+            if display.powerText != nil {
+                RateChart(samples: samples, unit: .watts, series: [("電力", Palette.ane, \.aneWatts)])
+            }
+        }
+    }
+}
+
+private struct DiskSection: View {
+    let disk: DiskMetrics?
+    let error: String?
+    let samples: [HistorySample]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionTitle(title: "Disk", trailing: disk.map { "空き \(MetricFormat.bytes($0.availableBytes))" })
+            if let disk {
+                HStack(spacing: 12) {
+                    LabeledValue(label: "全体", value: MetricFormat.bytes(disk.totalBytes))
+                    LabeledValue(label: "R", value: MetricFormat.rate(disk.readBytesPerSec))
+                    LabeledValue(label: "W", value: MetricFormat.rate(disk.writeBytesPerSec))
+                }
+                RateChart(samples: samples, unit: .bytesPerSecond,
+                          series: [("R", Palette.read, \.diskReadBytesPerSec), ("W", Palette.write, \.diskWriteBytesPerSec)])
+            } else {
+                Unavailable(reason: error)
+            }
+        }
+    }
+}
+
+private struct NetworkSection: View {
+    let network: NetworkMetrics?
+    let error: String?
+    let samples: [HistorySample]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionTitle(title: "Network", trailing: nil)
+            if let network {
+                HStack(spacing: 12) {
+                    LabeledValue(label: "↓", value: MetricFormat.rate(network.rxBytesPerSec))
+                    LabeledValue(label: "↑", value: MetricFormat.rate(network.txBytesPerSec))
+                }
+                RateChart(samples: samples, unit: .bytesPerSecond,
+                          series: [("↓", Palette.rx, \.netRxBytesPerSec), ("↑", Palette.tx, \.netTxBytesPerSec)])
+            } else {
+                Unavailable(reason: error)
+            }
+        }
+    }
+}
+
+// MARK: - Charts
+
+/// CPU と GPU の使用率（0〜100%）の直近 60 秒。
+private struct UsageChart: View {
+    let samples: [HistorySample]
+
+    var body: some View {
+        Chart {
+            ForEach(samples) { s in
+                if let v = s.cpu {
+                    LineMark(x: .value("時刻", s.time), y: .value("使用率", v), series: .value("系列", "CPU"))
+                        .foregroundStyle(Palette.cpu)
+                }
+                if let v = s.gpu {
+                    LineMark(x: .value("時刻", s.time), y: .value("使用率", v), series: .value("系列", "GPU"))
+                        .foregroundStyle(Palette.gpu)
+                }
+            }
+        }
+        .chartYScale(domain: 0...1)
+        .chartYAxis {
+            AxisMarks(values: [0, 0.5, 1]) { v in
+                AxisGridLine()
+                AxisValueLabel { if let d = v.as(Double.self) { Text(MetricFormat.percent(d)) } }
+            }
+        }
+        .chartXAxis(.hidden)
+        .frame(height: Metrics.chartHeight)
+        .overlay(alignment: .topLeading) { Legend(items: [("CPU", Palette.cpu), ("GPU", Palette.gpu)]) }
+    }
+}
+
+private struct RateChart: View {
+    enum Unit { case bytesPerSecond, watts }
+    let samples: [HistorySample]
+    let unit: Unit
+    let series: [(name: String, color: Color, value: KeyPath<HistorySample, Double?>)]
+
+    var body: some View {
+        Chart {
+            ForEach(series, id: \.name) { item in
+                ForEach(samples) { s in
+                    if let v = s[keyPath: item.value] {
+                        LineMark(x: .value("時刻", s.time), y: .value("値", v), series: .value("系列", item.name))
+                            .foregroundStyle(item.color)
+                    }
+                }
+            }
+        }
+        .chartYAxis {
+            AxisMarks(values: .automatic(desiredCount: 2)) { v in
+                AxisGridLine()
+                AxisValueLabel { if let d = v.as(Double.self) { Text(format(d)) } }
+            }
+        }
+        .chartXAxis(.hidden)
+        .frame(height: Metrics.chartHeight)
+        .overlay(alignment: .topLeading) {
+            if series.count > 1 { Legend(items: series.map { ($0.name, $0.color) }) }
+        }
+    }
+
+    private func format(_ v: Double) -> String {
+        switch unit {
+        case .bytesPerSecond: MetricFormat.rate(v)
+        case .watts: MetricFormat.watts(v)
+        }
+    }
+}
+
+private struct Legend: View {
+    let items: [(String, Color)]
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(items, id: \.0) { item in
+                HStack(spacing: 3) {
+                    Circle().fill(item.1).frame(width: 6, height: 6)
+                    Text(item.0).font(.system(size: 9)).foregroundStyle(Palette.label)
+                }
+            }
+        }
+        .padding(.horizontal, 4)
+        .background(Palette.contentBackground.opacity(0.9), in: Capsule())
+    }
+}
