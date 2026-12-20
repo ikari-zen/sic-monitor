@@ -13,12 +13,15 @@ final class SettingsWindowController {
     }
 
     /// 開いて前面に出す。LSUIElement のアプリは前面のアプリにならないと、ウィンドウが他のアプリの後ろに出る。
+    /// `activate()` は協調的で、OS が断ることがある（ユーザーの操作なしにプログラムから開いたときは key にならなかった）。
+    /// そのときも後ろに隠れないよう、`orderFrontRegardless` で前に出す。
     func show() {
         let window = self.window ?? makeWindow()
         self.window = window
         if !window.isVisible { window.center() }
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
     }
 
     private func makeWindow() -> NSWindow {
