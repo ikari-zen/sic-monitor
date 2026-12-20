@@ -42,6 +42,8 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN_DIR/$GUI_PRODUCT" "$APP/Contents/MacOS/$EXECUTABLE_NAME"
 # Cask の `binary "#{appdir}/SiC Monitor.app/Contents/MacOS/sic"` で呼べるように同梱する。
 cp "$BIN_DIR/$CLI_PRODUCT" "$APP/Contents/MacOS/$CLI_PRODUCT"
+# アイコン（scripts/make-icon.sh で作り直せる。icns はコミット済み）。
+cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -52,6 +54,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <string>ja</string>
     <key>CFBundleExecutable</key>
     <string>$EXECUTABLE_NAME</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>$BUNDLE_ID</string>
     <key>CFBundleInfoDictionaryVersion</key>
