@@ -38,8 +38,10 @@ public struct ANEMetrics: Codable, Sendable, Equatable {
     public var activity: ANEActivity
     public var powerWatts: Double?    // 取れないときは nil（このとき activity は H11ANEIn の電源状態か unknown）
     public var source: ANESource
-    public init(activity: ANEActivity, powerWatts: Double?, source: ANESource) {
+    public var unavailableReason: String?   // source == .unavailable のとき、電力が取れない理由。古い JSON には無い（nil）
+    public init(activity: ANEActivity, powerWatts: Double?, source: ANESource, unavailableReason: String? = nil) {
         self.activity = activity; self.powerWatts = powerWatts; self.source = source
+        self.unavailableReason = unavailableReason
     }
 }
 

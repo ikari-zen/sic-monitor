@@ -41,7 +41,8 @@ enum Renderer {
 
         if let a = s.ane {
             let power = a.powerWatts.map { String(format: "%.2f W", $0) } ?? "- W"
-            lines.append("ANE  \(a.activity.rawValue)  \(power)  (\(a.source.rawValue))")
+            let reason = a.unavailableReason.map { "  [\($0)]" } ?? ""
+            lines.append("ANE  \(a.activity.rawValue)  \(power)  (\(a.source.rawValue))\(reason)")
         } else { lines.append("ANE  n/a (\(s.errors["ane"] ?? "unknown"))") }
 
         if let d = s.disk {

@@ -44,6 +44,7 @@ public actor Monitor {
         let cpuValue = record("cpu", await Result { try await cpu.sample() })
         let gpuValue = record("gpu", await Result { try await gpu.sample() })
         let aneValue = record("ane", await Result { try await ane.sample() })
+        if let why = ANEMetricsBuilder.errorMessage(for: aneValue) { errors["ane"] = why }
         let diskValue = record("disk", await Result { try await disk.sample() })
         let networkValue = record("network", await Result { try await network.sample() })
         return SystemSnapshot(timestamp: Date(), cpu: cpuValue, gpu: gpuValue, ane: aneValue,

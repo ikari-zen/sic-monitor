@@ -42,9 +42,16 @@ enum ANEMetricsBuilder {
             ANEMetrics(activity: watts > activeThresholdWatts ? .active : .idle, powerWatts: watts, source: .clpc)
         case .baseline:
             ANEMetrics(activity: activity(forPowerState: powerState()), powerWatts: nil, source: .clpc)
-        case .unavailable:
-            ANEMetrics(activity: activity(forPowerState: powerState()), powerWatts: nil, source: .unavailable)
+        case .unavailable(let reason):
+            ANEMetrics(activity: activity(forPowerState: powerState()), powerWatts: nil, source: .unavailable,
+                       unavailableReason: reason)
         }
+    }
+
+    /// `errors["ane"]` に入れる文字列。`ane` 自体は残す。理由が無い、または取れているときは nil。
+    static func errorMessage(for metrics: ANEMetrics?) -> String? {
+        guard let metrics, metrics.source == .unavailable else { return nil }
+        return metrics.unavailableReason
     }
 
     /// H11ANEIn の CurrentPowerState（MaxPowerState=1）: 0 = idle、1 以上 = active、読めない = unknown。

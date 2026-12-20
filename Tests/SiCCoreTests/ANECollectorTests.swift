@@ -33,7 +33,23 @@ private final class ScriptedPowerProvider: ANEPowerProvider {
     @Test(arguments: [(Int?.some(0), ANEActivity.idle), (1, .active), (nil, .unknown), (-1, .unknown)])
     func unavailableFallsBackToPowerState(state: Int?, expected: ANEActivity) {
         let m = ANEMetricsBuilder.metrics(for: .unavailable(reason: "x"), powerState: { state }, activeThresholdWatts: threshold)
-        #expect(m == ANEMetrics(activity: expected, powerWatts: nil, source: .unavailable))
+        #expect(m == ANEMetrics(activity: expected, powerWatts: nil, source: .unavailable, unavailableReason: "x"))
+    }
+
+    @Test func errorMessagePropagatesOnlyWhenUnavailableWithReason() {
+        let off = ANEMetrics(activity: .idle, powerWatts: nil, source: .unavailable, unavailableReason: "ID mismatch")
+        #expect(ANEMetricsBuilder.errorMessage(for: off) == "ID mismatch")
+        #expect(ANEMetricsBuilder.errorMessage(for: ANEMetrics(activity: .idle, powerWatts: nil, source: .unavailable)) == nil)
+        #expect(ANEMetricsBuilder.errorMessage(for: ANEMetrics(activity: .idle, powerWatts: 0.1, source: .clpc, unavailableReason: "stale")) == nil)
+        #expect(ANEMetricsBuilder.errorMessage(for: nil) == nil)
+    }
+
+    @Test func jsonRoundTripAndBackwardCompatibility() throws {
+        let m = ANEMetrics(activity: .idle, powerWatts: nil, source: .unavailable, unavailableReason: "counters stalled")
+        #expect(try JSONDecoder().decode(ANEMetrics.self, from: JSONEncoder().encode(m)) == m)
+        let old = Data(#"{"activity":"idle","source":"unavailable"}"#.utf8)
+        let decoded = try JSONDecoder().decode(ANEMetrics.self, from: old)
+        #expect(decoded.unavailableReason == nil)
     }
 }
 
@@ -45,12 +61,12 @@ private final class ScriptedPowerProvider: ANEPowerProvider {
         )
         #expect(try await collector.sample() == ANEMetrics(activity: .idle, powerWatts: nil, source: .clpc))
         #expect(try await collector.sample() == ANEMetrics(activity: .active, powerWatts: 1.5, source: .clpc))
-        #expect(try await collector.sample() == ANEMetrics(activity: .idle, powerWatts: nil, source: .unavailable))
+        #expect(try await collector.sample() == ANEMetrics(activity: .idle, powerWatts: nil, source: .unavailable, unavailableReason: "stalled"))
     }
 
     @Test func unavailableProviderAlwaysReportsUnavailable() async throws {
         let collector = ANECollector(powerProvider: UnavailableANEPowerProvider(reason: "no table"), readPowerState: { nil })
-        #expect(try await collector.sample() == ANEMetrics(activity: .unknown, powerWatts: nil, source: .unavailable))
+        #expect(try await collector.sample() == ANEMetrics(activity: .unknown, powerWatts: nil, source: .unavailable, unavailableReason: "no table"))
     }
 
     /// 実機（作者の M4 / macOS 27）でだけ動く。CLPC の購読が sudo なしで値を返すこと。
