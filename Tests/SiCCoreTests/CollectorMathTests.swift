@@ -97,23 +97,45 @@ import Foundation
     }
 }
 
+private let ether = NetworkMath.etherType
+
 @Suite struct NetworkMathTests {
+    @Test(arguments: [
+        ("en0", UInt8(IFT_ETHER), true), ("en9", UInt8(IFT_ETHER), true), ("en10", UInt8(IFT_ETHER), true),
+        ("utun3", UInt8(IFT_OTHER), false), ("utun3", UInt8(IFT_ETHER), false),
+        ("bridge0", UInt8(IFT_BRIDGE), false), ("awdl0", UInt8(IFT_ETHER), false),
+        ("lo0", UInt8(IFT_LOOP), false), ("llw0", UInt8(IFT_ETHER), false),
+        ("ap1", UInt8(IFT_ETHER), false), ("anpi0", UInt8(IFT_ETHER), false),
+        ("en0", UInt8(IFT_OTHER), false), ("en", UInt8(IFT_ETHER), false), ("enx", UInt8(IFT_ETHER), false),
+    ])
+    func totalMembership(name: String, type: UInt8, expected: Bool) {
+        #expect(NetworkMath.countsTowardTotal(name: name, type: type) == expected)
+    }
+    @Test func vpnAndBridgeNotDoubleCounted() {
+        let prev = ["en0": InterfaceCounters(rx: 0, tx: 0, type: ether), "utun3": InterfaceCounters(rx: 0, tx: 0, type: UInt8(IFT_OTHER)),
+                    "bridge0": InterfaceCounters(rx: 0, tx: 0, type: UInt8(IFT_BRIDGE))]
+        let cur = ["en0": InterfaceCounters(rx: 1000, tx: 100, type: ether), "utun3": InterfaceCounters(rx: 900, tx: 90, type: UInt8(IFT_OTHER)),
+                   "bridge0": InterfaceCounters(rx: 500, tx: 50, type: UInt8(IFT_BRIDGE))]
+        let m = NetworkMath.metrics(previous: prev, current: cur, seconds: 1)
+        #expect(m.rxBytesPerSec == 1000 && m.txBytesPerSec == 100)
+        #expect(m.interfaces.count == 3)
+    }
     @Test func ratesAndLoopbackExcluded() {
-        let prev = ["lo0": InterfaceCounters(rx: 0, tx: 0), "en0": InterfaceCounters(rx: 1000, tx: 500)]
-        let cur = ["lo0": InterfaceCounters(rx: 9000, tx: 9000), "en0": InterfaceCounters(rx: 3000, tx: 1500)]
+        let prev = ["lo0": InterfaceCounters(rx: 0, tx: 0), "en0": InterfaceCounters(rx: 1000, tx: 500, type: ether)]
+        let cur = ["lo0": InterfaceCounters(rx: 9000, tx: 9000), "en0": InterfaceCounters(rx: 3000, tx: 1500, type: ether)]
         let m = NetworkMath.metrics(previous: prev, current: cur, seconds: 2)
         #expect(m.rxBytesPerSec == 1000)
         #expect(m.txBytesPerSec == 500)
         #expect(m.interfaces.map(\.name) == ["en0", "lo0"])
     }
     @Test func firstSampleIsZero() {
-        let cur = ["en0": InterfaceCounters(rx: 3000, tx: 1500)]
+        let cur = ["en0": InterfaceCounters(rx: 3000, tx: 1500, type: ether)]
         let m = NetworkMath.metrics(previous: nil, current: cur, seconds: 0)
         #expect(m.rxBytesPerSec == 0 && m.txBytesPerSec == 0)
     }
     @Test func newInterfaceAndCounterResetAreZero() {
-        let prev = ["en0": InterfaceCounters(rx: 5000, tx: 5000)]
-        let cur = ["en0": InterfaceCounters(rx: 100, tx: 100), "en1": InterfaceCounters(rx: 100, tx: 100)]
+        let prev = ["en0": InterfaceCounters(rx: 5000, tx: 5000, type: ether)]
+        let cur = ["en0": InterfaceCounters(rx: 100, tx: 100, type: ether), "en1": InterfaceCounters(rx: 100, tx: 100, type: ether)]
         let m = NetworkMath.metrics(previous: prev, current: cur, seconds: 1)
         #expect(m.rxBytesPerSec == 0)
     }

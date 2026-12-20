@@ -63,7 +63,7 @@ public struct NetworkInterfaceMetrics: Codable, Sendable, Equatable {
 }
 
 public struct NetworkMetrics: Codable, Sendable, Equatable {
-    public var rxBytesPerSec: Double   // lo0 を除く合計
+    public var rxBytesPerSec: Double   // en<数字>（Ethernet 型）の合計。VPN・bridge 等は含めない
     public var txBytesPerSec: Double
     public var interfaces: [NetworkInterfaceMetrics]
     public init(rxBytesPerSec: Double, txBytesPerSec: Double, interfaces: [NetworkInterfaceMetrics]) {

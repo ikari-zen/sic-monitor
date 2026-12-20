@@ -3,16 +3,30 @@ import Foundation
 struct InterfaceCounters: Equatable, Sendable {
     var rx: UInt64
     var tx: UInt64
+    /// `ifmibdata.ifmd_data.ifi_type`（IFT_ETHER など）。
+    var type: UInt8 = 0
 }
 
 enum NetworkMath {
-    /// 合計から除外するインターフェース。
-    static let loopbackName = "lo0"
+    /// 物理（Ethernet 系）の `ifi_type`。net/if_types.h の IFT_ETHER。
+    static let etherType: UInt8 = UInt8(IFT_ETHER)
+    /// 実インターフェースの名前の接頭辞（en0, en1, ...）。
+    static let physicalNamePrefix = "en"
+
+    /// 合計に入れるか。名前が `en<数字>` かつ `ifi_type == IFT_ETHER` のものだけ。
+    /// utun*（VPN）は en0 と同じ通信を二重に数え、bridge0 はメンバー（en*）と、awdl0/llw0/ap1/anpi0 は
+    /// 内部用なので除く。type だけだと awdl0 等（ETHER）が入り、名前だけだと型の変化に気付けないため両方で絞る。
+    static func countsTowardTotal(name: String, type: UInt8) -> Bool {
+        guard type == etherType, name.hasPrefix(physicalNamePrefix) else { return false }
+        let suffix = name.dropFirst(physicalNamePrefix.count)
+        return !suffix.isEmpty && suffix.allSatisfy(\.isASCIIDigit)
+    }
 
     /// 前回・今回のカウンタから速度を計算する。
-    /// 前回に無かったインターフェース、カウンタが減ったものは 0。名前順で返す。合計は lo0 を除く。
+    /// 前回に無かったインターフェース、カウンタが減ったものは 0。名前順で返す。合計は `countsTowardTotal` を満たすものだけ。
     static func metrics(previous: [String: InterfaceCounters]?, current: [String: InterfaceCounters], seconds: Double) -> NetworkMetrics {
         var list: [NetworkInterfaceMetrics] = []
+        var total: (rx: Double, tx: Double) = (0, 0)
         for name in current.keys.sorted() {
             let cur = current[name]!
             var rx = 0.0, tx = 0.0
@@ -21,11 +35,9 @@ enum NetworkMath {
                 tx = CounterMath.rate(previous: prev.tx, current: cur.tx, seconds: seconds)
             }
             list.append(NetworkInterfaceMetrics(name: name, rxBytesPerSec: rx, txBytesPerSec: tx))
+            if countsTowardTotal(name: name, type: cur.type) { total.rx += rx; total.tx += tx }
         }
-        let physical = list.filter { $0.name != loopbackName }
-        return NetworkMetrics(rxBytesPerSec: physical.reduce(0) { $0 + $1.rxBytesPerSec },
-                              txBytesPerSec: physical.reduce(0) { $0 + $1.txBytesPerSec },
-                              interfaces: list)
+        return NetworkMetrics(rxBytesPerSec: total.rx, txBytesPerSec: total.tx, interfaces: list)
     }
 }
 
@@ -58,7 +70,8 @@ public actor NetworkCollector {
             let name = withUnsafePointer(to: &data.ifmd_name) {
                 $0.withMemoryRebound(to: CChar.self, capacity: Int(IFNAMSIZ)) { String(cString: $0) }
             }
-            result[name] = InterfaceCounters(rx: data.ifmd_data.ifi_ibytes, tx: data.ifmd_data.ifi_obytes)
+            result[name] = InterfaceCounters(rx: data.ifmd_data.ifi_ibytes, tx: data.ifmd_data.ifi_obytes,
+                                              type: data.ifmd_data.ifi_type)
         }
         guard !result.isEmpty else { throw CollectorError.unavailable("no network interfaces readable via sysctl IFMIB_IFDATA") }
         return result
@@ -73,4 +86,8 @@ public actor NetworkCollector {
         }
         return Int(count)
     }
+}
+
+private extension Character {
+    var isASCIIDigit: Bool { isASCII && isNumber }
 }

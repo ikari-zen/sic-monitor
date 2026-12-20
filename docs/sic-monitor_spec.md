@@ -46,6 +46,7 @@ macOS（Apple Silicon、検証環境: M4 MacBook Pro）向けの軽量なネイ�
    - `IOKit`: 内蔵 SSD 上の `IOBlockStorageDriver` の `Statistics`（内蔵かどうかは名前ではなく `Physical Interconnect Location` / `Medium Type` 等の属性で判定する。実機のコントローラのクラスは `AppleANS3CGv2Controller`） の `Bytes (Read)` / `Bytes (Write)` の差分（300MB 書込で約 354MB 増を確認）。`Statistics` がすべて 0 のドライバがあり、ディスクイメージは `Device Characteristics` で除外する（macmon 方式。実機にマウント中のイメージがなく未確認）。
 6. **ネットワーク速度**
    - **`getifaddrs` は使わない**（`ifi_ibytes` は 32bit で、巻き戻りは lo0 で確認。en0 での巻き戻りは未試験。`NET_RT_IFLIST2` も同じ値で、1KiB 単位に切り捨て）。`sysctl {CTL_NET, PF_LINK, NETLINK_GENERIC, IFMIB_IFDATA, i, IFDATA_GENERAL}` の `ifmibdata`（64bit、切り捨てなし）の差分を取り、KB/s・MB/s を算出する。
+   - **合計に入れるインターフェース**: 名前が `en<数字>` で、かつ `ifmd_data.ifi_type == IFT_ETHER` のものだけ。理由: `utun*`（VPN）は `en0` と同じ通信を二重に数え、`bridge0` はメンバー（`en*`）と重なり、`awdl0`/`llw0`/`ap1`/`anpi0` は型が ETHER でも内部用のため、型だけでは足りず名前でも絞る。除外分も `interfaces` には載せる。
 
 ## 必須機能
 1. **ノッチ常駐 UI と美しい描画（Liquid Glass 準拠）**
