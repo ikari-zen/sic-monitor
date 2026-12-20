@@ -19,11 +19,15 @@ private func cpuRule(duration: Double = 10, cooldown: Double = 300) -> AlertRule
               durationSeconds: duration, cooldownSeconds: cooldown, enabled: true)
 }
 
+/// 1 秒ごとに [from, to] を評価し、出たイベントをすべて返す（評価間隔の上限 1 秒を模す）。
+private func tick(_ e: inout AlertEngine, _ s: SystemSnapshot, from: Int, to: Int) -> [AlertEvent] {
+    (from...to).flatMap { e.evaluate(s, now: t0 + Double($0)) }
+}
+
 @Suite struct AlertEngineTests {
     @Test func firesAfterSustainedExceed() {
         var e = AlertEngine(rules: [cpuRule()])
-        #expect(e.evaluate(snap(cpu: 0.95), now: t0).isEmpty)
-        #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 9).isEmpty)
+        #expect(tick(&e, snap(cpu: 0.95), from: 0, to: 9).isEmpty)
         let ev = e.evaluate(snap(cpu: 0.95), now: t0 + 10)
         #expect(ev.count == 1)
         #expect(ev.first?.ruleID == "cpu")
@@ -32,17 +36,16 @@ private func cpuRule(duration: Double = 10, cooldown: Double = 300) -> AlertRule
 
     @Test func dropBelowResetsDuration() {
         var e = AlertEngine(rules: [cpuRule()])
-        _ = e.evaluate(snap(cpu: 0.95), now: t0)
+        _ = tick(&e, snap(cpu: 0.95), from: 0, to: 7)
         _ = e.evaluate(snap(cpu: 0.5), now: t0 + 8)
-        _ = e.evaluate(snap(cpu: 0.95), now: t0 + 9)
-        #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 15).isEmpty)   // 継続は 6 秒
+        #expect(tick(&e, snap(cpu: 0.95), from: 9, to: 18).isEmpty)   // 継続は 9 秒
         #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 19).count == 1)
     }
 
     @Test func cooldownSuppressesThenReFires() {
         var e = AlertEngine(rules: [cpuRule(duration: 0, cooldown: 300)])
         #expect(e.evaluate(snap(cpu: 0.95), now: t0).count == 1)
-        #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 299).isEmpty)
+        #expect(tick(&e, snap(cpu: 0.95), from: 1, to: 299).isEmpty)
         #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 300).count == 1)
     }
 
@@ -55,10 +58,10 @@ private func cpuRule(duration: Double = 10, cooldown: Double = 300) -> AlertRule
 
     @Test func missingMetricResetsDuration() {
         var e = AlertEngine(rules: [cpuRule()])
-        _ = e.evaluate(snap(cpu: 0.95), now: t0)
+        _ = tick(&e, snap(cpu: 0.95), from: 0, to: 4)
         _ = e.evaluate(SystemSnapshot(timestamp: t0, errors: ["cpu": "x"]), now: t0 + 5)
-        #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 10).isEmpty)
-        #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 20).count == 1)
+        #expect(tick(&e, snap(cpu: 0.95), from: 6, to: 14).isEmpty)
+        #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 16).count == 1)
     }
 
     @Test func belowComparison() {
@@ -82,11 +85,50 @@ private func cpuRule(duration: Double = 10, cooldown: Double = 300) -> AlertRule
 
     @Test func updateKeepsStateOfUnchangedRules() {
         var e = AlertEngine(rules: [cpuRule()])
-        _ = e.evaluate(snap(cpu: 0.95), now: t0)
+        _ = tick(&e, snap(cpu: 0.95), from: 0, to: 4)
         e.update(rules: [cpuRule()])
-        #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 10).count == 1)
+        #expect(tick(&e, snap(cpu: 0.95), from: 5, to: 10).count == 1)
         e.update(rules: [cpuRule(duration: 20)])   // 変更でリセット
         #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 11).isEmpty)
+    }
+
+    @Test func sleepGapResetsDuration() {
+        var e = AlertEngine(rules: [cpuRule(duration: 10)])
+        _ = tick(&e, snap(cpu: 0.95), from: 0, to: 2)
+        // 1 時間のスリープ。復帰直後は通知されず、そこから 10 秒数え直す。
+        #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 3600).isEmpty)
+        #expect(tick(&e, snap(cpu: 0.95), from: 3601, to: 3609).isEmpty)
+        #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 3610).count == 1)
+    }
+
+    @Test func gapAtLimitKeepsDurationButBeyondResets() {
+        var e = AlertEngine(rules: [cpuRule(duration: 10)])
+        _ = e.evaluate(snap(cpu: 0.95), now: t0)
+        #expect(e.evaluate(snap(cpu: 0.95), now: t0 + AlertEngine.maxEvaluationGapSeconds).isEmpty)
+        // 上限ちょうどの空きは継続（t0 から 10 秒で発火）
+        #expect(tick(&e, snap(cpu: 0.95), from: 4, to: 9).isEmpty)
+        #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 10).count == 1)
+        var f = AlertEngine(rules: [cpuRule(duration: 10)])
+        _ = f.evaluate(snap(cpu: 0.95), now: t0)
+        _ = f.evaluate(snap(cpu: 0.95), now: t0 + AlertEngine.maxEvaluationGapSeconds + 0.5)   // 超過: リセット
+        #expect(tick(&f, snap(cpu: 0.95), from: 4, to: 13).isEmpty)
+    }
+
+    @Test func clockRewindResetsDuration() {
+        var e = AlertEngine(rules: [cpuRule(duration: 10)])
+        _ = tick(&e, snap(cpu: 0.95), from: 100, to: 108)
+        _ = e.evaluate(snap(cpu: 0.95), now: t0 + 50)   // 時計が戻った
+        #expect(tick(&e, snap(cpu: 0.95), from: 51, to: 59).isEmpty)
+        #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 60).count == 1)
+    }
+
+    @Test func clockRewindClampsCooldownBaselineInsteadOfClearing() {
+        var e = AlertEngine(rules: [cpuRule(duration: 0, cooldown: 300)])
+        #expect(e.evaluate(snap(cpu: 0.95), now: t0 + 1000).count == 1)
+        // 時計が 1 時間戻った。クールダウンは解除されず、now を基準に 300 秒。
+        #expect(e.evaluate(snap(cpu: 0.95), now: t0 - 2600).isEmpty)
+        #expect(tick(&e, snap(cpu: 0.95), from: -2599, to: -2301).isEmpty)
+        #expect(e.evaluate(snap(cpu: 0.95), now: t0 - 2300).count == 1)
     }
 }
 

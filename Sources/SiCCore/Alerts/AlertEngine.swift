@@ -2,8 +2,13 @@ import Foundation
 
 /// 閾値判定のステートマシン。時刻は引数で受ける（テストで進められる）。
 public struct AlertEngine: Sendable {
+    /// 直前の評価からこれ以上空いたら、違反の継続をリセットする（秒）。
+    /// 評価間隔の上限 1 秒の 3 倍。スリープや停止をまたいだ空白を「継続」に数えないため。
+    public static let maxEvaluationGapSeconds: TimeInterval = 3
+
     private struct State {
         var violatingSince: Date?
+        var lastEvaluated: Date?
         var lastNotified: Date?
     }
 
@@ -34,6 +39,14 @@ public struct AlertEngine: Sendable {
                 continue
             }
             var state = states[rule.id] ?? State()
+            // 時計が巻き戻った: クールダウンの基準を now に補正（解除はしない）。
+            if let notified = state.lastNotified, now < notified { state.lastNotified = now }
+            // 評価の間が空いた（スリープ等）か、時計が戻った: 継続をやり直す。
+            if let last = state.lastEvaluated {
+                let gap = now.timeIntervalSince(last)
+                if gap < 0 || gap > Self.maxEvaluationGapSeconds { state.violatingSince = nil }
+            }
+            state.lastEvaluated = now
             let since = state.violatingSince ?? now
             state.violatingSince = since
             let held = now.timeIntervalSince(since)
