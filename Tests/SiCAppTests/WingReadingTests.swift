@@ -48,7 +48,7 @@ private let t0 = Date(timeIntervalSince1970: 0)
 
 @Test func aneReadingScalesPowerToGauge() {
     let s = SystemSnapshot(timestamp: t0, ane: ANEMetrics(activity: .active, powerWatts: 1.6, source: .clpc))
-    let r = WingReading.make(.ane, latest: s, samples: [HistorySample(time: t0, aneWatts: 4)])
+    let r = WingReading.make(.ane, latest: s, samples: [HistorySample(time: t0, aneWatts: WingReading.aneFullScaleWatts * 2)])
     #expect(r.gauge == .value(1.6 / WingReading.aneFullScaleWatts))
     #expect(r.valueText == "1.6W")
     #expect(r.trend == [1.0])
