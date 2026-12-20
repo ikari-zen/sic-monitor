@@ -15,6 +15,9 @@ final class MainWindowController {
     private var window: NSWindow?
     private var observers: [NSObjectProtocol] = []
 
+    /// 詳細画面のままウィンドウを閉じたとき、次に開くと概要から始めるか（ユーザーに確認中の既定。false なら詳細のまま再開）。
+    static let resetsToOverviewOnClose = true
+
     init(model: MetricsModel) {
         self.model = model
     }
@@ -27,6 +30,9 @@ final class MainWindowController {
         window.makeKeyAndOrderFront(nil)
         updateVisibility()
     }
+
+    /// アプリ終了時。取得を止め、nettop の子プロセスを残さない。
+    func shutdown() { processModel.shutdown() }
 
     private func makeWindow() -> NSWindow {
         let hosting = NSHostingController(rootView: MainWindowView(model: model, processModel: processModel))
@@ -42,16 +48,20 @@ final class MainWindowController {
                      NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] note in
                 let closing = note.name == NSWindow.willCloseNotification
-                MainActor.assumeIsolated { self?.updateVisibility(forceHidden: closing) }
+                MainActor.assumeIsolated { closing ? self?.windowClosed() : self?.updateVisibility() }
             })
         }
         return window
     }
 
+    private func windowClosed() {
+        processModel.windowClosed(resetToOverview: Self.resetsToOverviewOnClose)
+    }
+
     /// 見えている（閉じても隠れても畳まれてもいない）ときだけ取得する。
-    private func updateVisibility(forceHidden: Bool = false) {
+    private func updateVisibility() {
         guard let window else { return }
-        let visible = !forceHidden && window.isVisible && !window.isMiniaturized
+        let visible = window.isVisible && !window.isMiniaturized
             && window.occlusionState.contains(.visible)
         processModel.setWindowVisible(visible)
     }

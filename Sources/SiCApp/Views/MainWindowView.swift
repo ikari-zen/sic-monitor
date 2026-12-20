@@ -17,7 +17,7 @@ struct MainWindowView: View {
                         .frame(maxWidth: .infinity)
                 }
             case .detail(let resource):
-                ProcessDetailView(resource: resource, model: processModel)
+                ProcessDetailView(resource: resource, model: processModel, metrics: model)
             }
         }
         .background(Palette.contentBackground)

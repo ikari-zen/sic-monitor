@@ -19,15 +19,15 @@ private func usage(_ pid: Int32, cpu: Double = 0, mem: UInt64 = 0, read: Double 
     #expect(MainWindowRoute.detail(.cpu).opening(.disk) == .detail(.cpu))
 }
 
-@Test func pollsOnlyForSupportedDetailWhileWindowVisible() {
+@Test func pollsOnlyForDetailWhileWindowVisible() {
     #expect(!MainWindowRoute.overview.shouldPoll(windowVisible: true))
     #expect(MainWindowRoute.detail(.cpu).shouldPoll(windowVisible: true))
     #expect(MainWindowRoute.detail(.memory).shouldPoll(windowVisible: true))
     #expect(MainWindowRoute.detail(.disk).shouldPoll(windowVisible: true))
     #expect(!MainWindowRoute.detail(.cpu).shouldPoll(windowVisible: false))
-    for r in [ProcessResource.gpu, .ane, .network] {
-        #expect(!r.isSupported)
-        #expect(!MainWindowRoute.detail(r).shouldPoll(windowVisible: true))
+    for r in ProcessResource.allCases {
+        #expect(MainWindowRoute.detail(r).shouldPoll(windowVisible: true))
+        #expect(!MainWindowRoute.detail(r).shouldPoll(windowVisible: false))
     }
 }
 
@@ -59,5 +59,78 @@ private func usage(_ pid: Int32, cpu: Double = 0, mem: UInt64 = 0, read: Double 
     #expect(m.route == .detail(.cpu))
     m.goBack()
     #expect(m.route == .overview)
-    #expect(m.snapshot == nil)
+    #expect(m.data == nil)
+}
+
+@MainActor
+@Test func closingWindowResetsToOverviewOrKeepsDetail() {
+    let m = ProcessModel()
+    m.open(.gpu)
+    m.windowClosed(resetToOverview: true)
+    #expect(m.route == .overview)
+    #expect(!m.isWindowVisible)
+    m.open(.gpu)
+    m.windowClosed(resetToOverview: false)
+    #expect(m.route == .detail(.gpu))
+    m.shutdown()
+}
+
+@Test func samplerWrapTurnsErrorIntoUnavailable() async {
+    struct Boom: Error {}
+    let d = await DetailSampler.wrap { throw Boom() }
+    guard case .unavailable(let reason) = d else { Issue.record("unavailable のはず"); return }
+    #expect(!reason.isEmpty)
+    let ok = await DetailSampler.wrap { .unavailable("x") }
+    #expect(ok == .unavailable("x"))
+}
+
+@MainActor
+@Test func modelPollsAndStopsWithoutLeavingData() async throws {
+    let m = ProcessModel()
+    m.setWindowVisible(true)
+    m.open(.disk)
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(m.data != nil)
+    m.goBack()
+    #expect(m.route == .overview)
+    m.setWindowVisible(false)
+}
+
+/// 自分の子プロセスの nettop の数（他の nettop には触れない）。
+private func ownNettopCount() -> Int {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+    p.arguments = ["-P", String(getpid()), "-x", "nettop"]
+    let out = Pipe()
+    p.standardOutput = out
+    try? p.run()
+    p.waitUntilExit()
+    let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    return text.split(whereSeparator: \.isNewline).count
+}
+
+@MainActor
+@Test func networkDetailStartsNettopAndBackStopsIt() async throws {
+    let m = ProcessModel()
+    m.setWindowVisible(true)
+    m.open(.network)
+    try await Task.sleep(for: .milliseconds(800))
+    #expect(ownNettopCount() == 1)
+    m.goBack()
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(ownNettopCount() == 0)
+
+    // 隠したとき、アプリ終了（shutdown）のときも止まる。
+    m.open(.network)
+    try await Task.sleep(for: .milliseconds(800))
+    #expect(ownNettopCount() == 1)
+    m.setWindowVisible(false)
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(ownNettopCount() == 0)
+    m.setWindowVisible(true)
+    try await Task.sleep(for: .milliseconds(800))
+    #expect(ownNettopCount() == 1)
+    m.shutdown()
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(ownNettopCount() == 0)
 }

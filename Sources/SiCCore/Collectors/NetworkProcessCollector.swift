@@ -46,12 +46,20 @@ enum NettopParser {
 private final class ChildProcessBox: @unchecked Sendable {
     private let lock = NSLock()
     private var process: Process?
+    private var terminated = false
 
-    func set(_ p: Process?) { lock.lock(); process = p; lock.unlock() }
+    /// 止める指示の後に起動が間に合っても、すぐ止める（孤児にしない）。
+    func set(_ p: Process?) {
+        lock.lock()
+        if terminated { lock.unlock(); if let p, p.isRunning { p.terminate() }; return }
+        process = p
+        lock.unlock()
+    }
 
     /// 自分が起動した子プロセスだけを terminate する。
     func terminate() {
         lock.lock()
+        terminated = true
         let p = process
         process = nil
         lock.unlock()

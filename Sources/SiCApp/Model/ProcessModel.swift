@@ -12,17 +12,27 @@ final class ProcessModel {
 
     private(set) var route: MainWindowRoute = .overview
     private(set) var isWindowVisible = false
-    private(set) var snapshot: ProcessSnapshot?
+    private(set) var data: ProcessDetailData?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
+    @ObservationIgnored private var sampler: DetailSampler?
 
     func open(_ resource: ProcessResource) { setRoute(route.opening(resource)) }
     func goBack() { setRoute(route.goingBack) }
+
+    /// ウィンドウを閉じたとき、次に開くと概要から始める（false にすると、詳細画面のまま再開する）。
+    func windowClosed(resetToOverview: Bool) {
+        if resetToOverview { setRoute(.overview) }
+        setWindowVisible(false)
+    }
 
     func setWindowVisible(_ visible: Bool) {
         guard visible != isWindowVisible else { return }
         isWindowVisible = visible
         updatePolling()
     }
+
+    /// アプリ終了時。取得を止め、子プロセス（nettop）を残さない。
+    func shutdown() { stopPolling() }
 
     private func setRoute(_ new: MainWindowRoute) {
         guard new != route else { return }
@@ -31,24 +41,31 @@ final class ProcessModel {
     }
 
     private func updatePolling() {
-        if route.shouldPoll(windowVisible: isWindowVisible) {
-            guard pollTask == nil else { return }
-            snapshot = nil
-            // 毎回新しい collector（古い基準で長い間隔の平均を出さない）。
-            pollTask = Task { [weak self] in
-                let collector = ProcessCollector()
-                var gap = Self.firstGap
-                while !Task.isCancelled {
-                    let s = await collector.sample()
-                    guard let self, !Task.isCancelled else { return }
-                    self.snapshot = s
-                    try? await Task.sleep(for: gap)
-                    gap = Self.pollInterval
-                }
-            }
-        } else {
-            pollTask?.cancel()
-            pollTask = nil
+        guard route.shouldPoll(windowVisible: isWindowVisible), case .detail(let resource) = route else {
+            stopPolling()
+            return
         }
+        guard pollTask == nil else { return }
+        data = nil
+        // 毎回新しい取得手段（古い基準で長い間隔の平均を出さない）。
+        let sampler = resource.makeSampler()
+        self.sampler = sampler
+        pollTask = Task { [weak self] in
+            var gap = Self.firstGap
+            while !Task.isCancelled {
+                let d = await sampler.sample()
+                guard !Task.isCancelled, let self else { return }
+                self.data = d
+                try? await Task.sleep(for: gap)
+                gap = Self.pollInterval
+            }
+        }
+    }
+
+    private func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+        sampler?.stop()
+        sampler = nil
     }
 }

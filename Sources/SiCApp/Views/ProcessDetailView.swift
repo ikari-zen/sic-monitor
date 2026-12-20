@@ -5,15 +5,16 @@ import SwiftUI
 struct ProcessDetailView: View {
     let resource: ProcessResource
     let model: ProcessModel
+    let metrics: MetricsModel
+
+    private static let aneNotice = "ANE の使用率ではありません。ANE 用に確保されたメモリ量と、ANE を開いているプロセスの一覧です。"
+    private static let unavailableNotice = "取得できません（OS の更新で変わった可能性）"
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-            if resource.isSupported {
-                supportedContent
-            } else {
-                placeholder
-            }
+            if resource == .ane { aneSummary }
+            content
         }
         .padding(16)
         .foregroundStyle(.primary)
@@ -28,11 +29,15 @@ struct ProcessDetailView: View {
             .keyboardShortcut("[", modifiers: .command)
             .help("概要に戻る（⌘[ / Esc）")
             .background(escapeShortcut)
-            Text("\(resource.title) を使っているプロセス")
+            Text(title)
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
             Spacer()
         }
+    }
+
+    private var title: String {
+        resource == .ane ? "ANE に関係するプロセス" : "\(resource.title) を使っているプロセス"
     }
 
     /// Esc でも戻る。見えない 2 つ目のボタンに割り当てる。
@@ -44,32 +49,70 @@ struct ProcessDetailView: View {
             .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private var supportedContent: some View {
-        if let snapshot = model.snapshot, !snapshot.isBaseline {
-            ProcessTable(resource: resource, rows: resource.top(snapshot.processes))
-            Text("読めないプロセス \(snapshot.unreadableCount) 件")
+    /// ANE: 使用率ではないことの明記と、今の ANE 電力（全体）。
+    private var aneSummary: some View {
+        let ane = metrics.ane
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(Self.aneNotice)
                 .font(.caption)
                 .foregroundStyle(Palette.label)
-        } else {
-            Text("計測中…")
-                .foregroundStyle(Palette.label)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text("ANE 電力（全体）: \(ane.powerText ?? "n/a")　状態: \(ane.statusText)")
+                .font(.callout.monospacedDigit())
         }
     }
 
-    private var placeholder: some View {
-        VStack(spacing: 6) {
-            Text("準備中").font(.title3.weight(.semibold))
-            Text("\(resource.title) のプロセス別の使用量は、まだ表示できません。")
-                .font(.callout)
-                .foregroundStyle(Palette.label)
+    @ViewBuilder
+    private var content: some View {
+        switch model.data {
+        case nil:
+            measuring
+        case .unavailable(let reason):
+            VStack(spacing: 6) {
+                Text(Self.unavailableNotice).font(.title3.weight(.semibold))
+                Text(reason).font(.caption).foregroundStyle(Palette.label)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        case .processes(let s):
+            if s.isBaseline { measuring } else {
+                ProcessTable(resource: resource, rows: resource.top(s.processes))
+                unreadable(s.unreadableCount)
+            }
+        case .gpu(let s):
+            if s.isBaseline { measuring } else {
+                GPUTable(rows: ProcessRanking.top(s.processes, using: ProcessRanking.gpuDescending))
+            }
+        case .network(let s):
+            if s.isBaseline { measuring } else {
+                NetworkTable(rows: ProcessRanking.top(s.processes, using: ProcessRanking.networkDescending))
+            }
+        case .ane(let s):
+            ANETable(rows: ProcessRanking.top(s.processes, using: ProcessRanking.aneDescending))
+            unreadable(s.unreadableCount)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var measuring: some View {
+        Text("計測中…")
+            .foregroundStyle(Palette.label)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func unreadable(_ n: Int) -> some View {
+        Text("読めないプロセス \(n) 件")
+            .font(.caption)
+            .foregroundStyle(Palette.label)
     }
 }
 
-/// 上位 N 件の表。並びは呼び出し側（そのリソースの値の降順で固定）。
+private func numeric(_ s: String) -> some View {
+    Text(s).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+}
+
+private func pidText(_ pid: Int32) -> some View {
+    Text(String(pid)).monospacedDigit().foregroundStyle(Palette.label)
+}
+
+/// CPU・メモリ・Disk の表。並びは呼び出し側（そのリソースの値の降順で固定）。
 private struct ProcessTable: View {
     let resource: ProcessResource
     let rows: [ProcessUsage]
@@ -77,10 +120,8 @@ private struct ProcessTable: View {
     var body: some View {
         Table(rows) {
             TableColumn("名前") { p in Text(p.name).lineLimit(1) }
-            TableColumn("PID") { p in
-                Text(String(p.pid)).monospacedDigit().foregroundStyle(Palette.label)
-            }
-            .width(min: 50, ideal: 60, max: 80)
+            TableColumn("PID") { p in pidText(p.pid) }
+                .width(min: 50, ideal: 60, max: 80)
             switch resource {
             case .memory:
                 TableColumn("メモリ") { p in numeric(MetricFormat.processBytes(p.footprintBytes)) }
@@ -98,8 +139,56 @@ private struct ProcessTable: View {
             }
         }
     }
+}
 
-    private func numeric(_ s: String) -> some View {
-        Text(s).monospacedDigit().frame(maxWidth: .infinity, alignment: .trailing)
+private struct GPUTable: View {
+    let rows: [GPUProcessUsage]
+
+    var body: some View {
+        Table(rows) {
+            TableColumn("名前") { p in Text(p.name).lineLimit(1) }
+            TableColumn("PID") { p in pidText(p.pid) }
+                .width(min: 50, ideal: 60, max: 80)
+            TableColumn("GPU") { p in numeric(MetricFormat.processCPU(p.gpuPercent)) }
+                .width(min: 60, ideal: 70, max: 90)
+        }
+    }
+}
+
+private struct NetworkTable: View {
+    let rows: [NetworkProcessUsage]
+
+    var body: some View {
+        Table(rows) {
+            TableColumn("名前") { p in Text(p.name).lineLimit(1) }
+            TableColumn("PID") { p in pidText(p.pid) }
+                .width(min: 50, ideal: 60, max: 80)
+            TableColumn("受信") { p in numeric(MetricFormat.rate(p.rxBytesPerSec)) }
+                .width(min: 80, ideal: 100, max: 130)
+            TableColumn("送信") { p in numeric(MetricFormat.rate(p.txBytesPerSec)) }
+                .width(min: 80, ideal: 100, max: 130)
+        }
+    }
+}
+
+/// ANE: 名前・PID・ANE メモリ・ANE を開いているか。開いているかは色に頼らず文字でも出す。
+private struct ANETable: View {
+    let rows: [ANEProcessUsage]
+
+    var body: some View {
+        Table(rows) {
+            TableColumn("名前") { p in Text(p.name).lineLimit(1) }
+            TableColumn("PID") { p in pidText(p.pid) }
+                .width(min: 50, ideal: 60, max: 80)
+            TableColumn("ANE メモリ") { p in
+                numeric(p.neuralFootprintBytes.map(MetricFormat.processBytes) ?? "—")
+            }
+            .width(min: 80, ideal: 100, max: 130)
+            TableColumn("ANE を開いている") { p in
+                Text(p.hasClientOpen ? "● 開いている" : "—")
+                    .accessibilityLabel(p.hasClientOpen ? "ANE を開いている" : "開いていない")
+            }
+            .width(min: 100, ideal: 120, max: 150)
+        }
     }
 }
