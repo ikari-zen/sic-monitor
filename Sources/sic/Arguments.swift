@@ -6,7 +6,7 @@ enum Command: Equatable {
     case json(once: Bool)
     case gui
     case open
-    case alert
+    case alert(AlertAction, json: Bool)
     case help
 }
 
@@ -22,6 +22,12 @@ struct ArgumentError: Error, CustomStringConvertible {
 enum Arguments {
     static func parse(_ args: [String]) throws -> Options {
         var options = Options()
+        if args.first == "alert" {
+            var options = Options()
+            let (action, json) = try AlertAction.parse(Array(args.dropFirst()))
+            options.command = .alert(action, json: json)
+            return options
+        }
         var json = false, once = false
         var subcommand: Command?
         var i = 0
@@ -39,7 +45,6 @@ enum Arguments {
                 options.interval = Monitor.clamp(.milliseconds(Int64((secs * 1000).rounded())))
             case "gui": subcommand = .gui
             case "open": subcommand = .open
-            case "alert": subcommand = .alert
             default: throw ArgumentError(description: "不明な引数: \(a)")
             }
             i += 1
@@ -58,8 +63,13 @@ enum Arguments {
       sic --json               1 秒ごとに 1 行の JSON（JSON Lines）
       sic --json --once        2 回サンプリングして 2 回目を 1 行出力
       sic --interval <秒>      更新間隔（0.5〜1.0 秒に丸める。既定 1.0）
-      sic gui | sic open       未実装
-      sic alert                未実装
+      sic gui | sic open       SiC Monitor.app を起動・前面に出す
+      sic alert list           アラートのルール一覧（--json 対応）
+      sic alert enable <id> | disable <id>
+      sic alert set <id> [--threshold N] [--duration 秒] [--cooldown 秒]
+      sic alert add <id> --metric <名前> --above|--below --threshold N [--duration 秒] [--cooldown 秒]
+      sic alert remove <id>
+      sic alert test           通知の確認方法の説明
       sic --help               このヘルプ
     """
 }

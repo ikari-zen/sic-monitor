@@ -10,10 +10,9 @@ private enum ANSI {
     static let clearScreen = "\u{1B}[2J"
 }
 
-private let unimplementedExitCode: Int32 = 2
 private let usageExitCode: Int32 = 64
 
-private func writeStderr(_ s: String) {
+func writeStderr(_ s: String) {
     FileHandle.standardError.write(Data((s + "\n").utf8))
 }
 
@@ -65,9 +64,10 @@ private func main() async -> Int32 {
     case .help:
         print(Arguments.help)
         return 0
-    case .gui, .open, .alert:
-        writeStderr("sic: このサブコマンドは未実装です")
-        return unimplementedExitCode
+    case .gui, .open:
+        return await GUILauncher.launch()
+    case .alert(let action, let json):
+        return AlertCommand.run(action, json: json)
     case .json(let once):
         return await runJSON(Monitor(interval: options.interval), once: once)
     case .live:
