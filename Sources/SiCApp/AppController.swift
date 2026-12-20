@@ -28,6 +28,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         observe(NotificationCenter.default, NSApplication.didChangeScreenParametersNotification)
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.screensDidWakeNotification)
+        if CommandLine.arguments.contains(LoginItem.enableArgument) { LoginItem.setEnabled(true) }
         layout()
         notifier.prepare()
         startMonitoring()

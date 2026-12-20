@@ -3,6 +3,8 @@ import SwiftUI
 /// 設定画面。ノッチに出す項目を選ぶ（変更はすぐ保存され、ノッチに反映される）。
 struct SettingsView: View {
     let settings: SettingsModel
+    @State private var loginEnabled = LoginItem.isEnabled
+    @State private var loginError: String?
 
     var body: some View {
         Form {
@@ -18,6 +20,22 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(Palette.label)
                     .fixedSize(horizontal: false, vertical: true)
+            }
+            Section {
+                Toggle("ログイン時に起動", isOn: Binding(
+                    get: { loginEnabled },
+                    set: { newValue in
+                        loginError = LoginItem.setEnabled(newValue)
+                        loginEnabled = LoginItem.isEnabled
+                    }))
+                    .disabled(!LoginItem.isAvailable)
+                if let loginError {
+                    Text(loginError).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                } else if LoginItem.requiresApproval {
+                    Text("システム設定の「ログイン項目」で許可してください。").font(.caption).foregroundStyle(Palette.label)
+                }
+            } header: {
+                Text("起動")
             }
         }
         .formStyle(.grouped)
