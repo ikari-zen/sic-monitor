@@ -39,10 +39,10 @@ enum Arguments {
             case "--help", "-h": subcommand = .help
             case "--interval":
                 i += 1
-                guard i < args.count, let secs = Double(args[i]), secs.isFinite, secs > 0 else {
+                guard i < args.count, let secs = Double(args[i]), !secs.isNaN, secs > 0 else {
                     throw ArgumentError(description: "--interval には正の秒数が必要です")
                 }
-                options.interval = Monitor.clamp(.milliseconds(Int64((secs * 1000).rounded())))
+                options.interval = Monitor.interval(seconds: secs)
             case "gui": subcommand = .gui
             case "open": subcommand = .open
             default: throw ArgumentError(description: "不明な引数: \(a)")

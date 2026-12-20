@@ -142,6 +142,14 @@ private let ether = NetworkMath.etherType
 }
 
 @Suite struct MonitorTests {
+    @Test(arguments: [
+        (1e17, Duration.seconds(1)), (Double.infinity, .seconds(1)), (Double.nan, .seconds(1)),
+        (-Double.infinity, .milliseconds(500)), (0.0, .milliseconds(500)), (0.1, .milliseconds(500)),
+        (0.75, .milliseconds(750)), (5, .seconds(1)), (Double.greatestFiniteMagnitude, .seconds(1)),
+    ])
+    func intervalFromSecondsNeverTraps(seconds: Double, expected: Duration) {
+        #expect(Monitor.interval(seconds: seconds) == expected)
+    }
     @Test func clampsInterval() {
         #expect(Monitor.clamp(.milliseconds(100)) == .milliseconds(500))
         #expect(Monitor.clamp(.seconds(5)) == .seconds(1))

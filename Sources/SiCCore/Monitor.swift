@@ -19,6 +19,14 @@ public actor Monitor {
         self.interval = Self.clamp(interval)
     }
 
+    /// 秒数（ユーザー入力）を 0.5〜1.0 秒に丸めて Duration にする。
+    /// 変換前に clamp するので、巨大値・inf でも整数変換が落ちない。NaN は上限（1 秒）に倒す。
+    public static func interval(seconds: Double) -> Duration {
+        let minSecs = 0.5, maxSecs = 1.0
+        let clamped = seconds.isNaN ? maxSecs : min(max(seconds, minSecs), maxSecs)
+        return clamp(.milliseconds(Int64((clamped * 1000).rounded())))
+    }
+
     public static func clamp(_ d: Duration) -> Duration {
         min(max(d, minimumInterval), maximumInterval)
     }
