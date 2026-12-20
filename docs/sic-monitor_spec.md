@@ -1,6 +1,6 @@
 # プロジェクト概要: SiC Monitor
 
-> 状態: 第 3 版（2026-12-21）。初版（Gemini との相談）を、実機（M4 MacBook Pro、macOS 27.3、Xcode 27.3、Swift 6.4）で確かめて直した。直した箇所と根拠は `docs/spec-review.md`。ユーザーの決定（2026-12-20/21）は各所に記す。決定待ちは【未決】と書く（現在なし）。
+> 状態: 第 3 版（2026-12-21。GUI は Xcode プロジェクトでなく SwiftPM + bundle.sh に変更。作者の実機で動かすことを優先。公開前に Xcode プロジェクトへ移すか見直す）。初版（Gemini との相談）を、実機（M4 MacBook Pro、macOS 27.3、Xcode 27.3、Swift 6.4）で確かめて直した。直した箇所と根拠は `docs/spec-review.md`。ユーザーの決定（2026-12-20/21）は各所に記す。決定待ちは【未決】と書く（現在なし）。
 
 macOS（Apple Silicon、検証環境: M4 MacBook Pro）向けの軽量なネイティブリソース監視アプリ。
 標準のアクティビティモニタでは確認できない **Apple Neural Engine (NPU/ANE)** の稼働状況を含め、システムリソースを美しく可視化する。
@@ -25,7 +25,8 @@ macOS（Apple Silicon、検証環境: M4 MacBook Pro）向けの軽量なネイ�
     │   │   ├── Models/        # SystemSnapshot, AlertRule 等
     │   │   └── Monitor.swift  # 定期サンプリング（0.5〜1.0秒）＆閾値判定
     │   └── sic/               # CLI バイナリ（ライブ表示 / JSON 出力 / GUI 起動）
-    └── App/                   # Xcode プロジェクト（NSPanel ノッチUI / Liquid Glass / 通知）
+    ├── Sources/SiCApp/        # GUI アプリ（NSPanel ノッチUI / Liquid Glass / 通知）。SwiftPM の executable
+    └── scripts/bundle.sh      # SiC Monitor.app を組み立てる（Info.plist、sic 同梱、ad-hoc 署名）
 
 - `libIOReport` は、SDK の `usr/lib/libIOReport.tbd` に `-lIOReport`（SwiftPM は `linkedLibrary("IOReport")`）でリンクし、`@_silgen_name` で関数を宣言する（公開ヘッダはない）。SwiftPM だけの CLI でも動く（実機で確認）。dlopen は使わない。
 - GUI アプリ（`SiC Monitor.app`）内に CLI バイナリ `sic` を同梱し、Homebrew Cask の `binary "#{appdir}/SiC Monitor.app/Contents/…/sic"` でコマンドラインから呼べるようにする。Cask の `binary` はシンボリックリンクで、その経由だと `Bundle.main` が bin ディレクトリになり、`Bundle.main` から bundle ID が取れない。アプリの bundle ID は定数で持ち、`NSWorkspace.urlForApplication(withBundleIdentifier:)` で探す。
