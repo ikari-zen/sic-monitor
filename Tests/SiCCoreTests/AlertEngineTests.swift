@@ -164,9 +164,43 @@ private func tick(_ e: inout AlertEngine, _ s: SystemSnapshot, from: Int, to: In
         #expect(try String(contentsOf: s.url, encoding: .utf8) == "{ broken")
     }
 
+    @Test func concurrentUpdatesKeepBothChanges() throws {
+        let s = tempStore()
+        defer { try? FileManager.default.removeItem(at: s.url.deletingLastPathComponent()) }
+        let count = 16
+        let failures = LockedCounter()
+        // 別々の open() を持つスレッドが同時に「読む→変更→書く」。ロックが無いと変更が消える。
+        DispatchQueue.concurrentPerform(iterations: count) { i in
+            do {
+                try s.update { config in
+                    config.rules.append(AlertRule(id: "r\(i)", metric: .aneWatts, comparison: .above, threshold: 1, enabled: false))
+                }
+            } catch { failures.increment() }
+        }
+        #expect(failures.value == 0)
+        let ids = Set(try s.load().rules.map(\.id))
+        for i in 0..<count { #expect(ids.contains("r\(i)")) }
+        #expect(FileManager.default.fileExists(atPath: s.lockURL.path))
+        #expect(s.lockURL.lastPathComponent == "alerts.json.lock")
+    }
+
+    @Test func abbreviatesHomeInPaths() {
+        #expect(PathDisplay.abbreviatingHome("bad: /Users/someone/Library/x.json: oops", home: "/Users/someone") == "bad: ~/Library/x.json: oops")
+        #expect(PathDisplay.abbreviatingHome("/tmp/x", home: "/Users/someone") == "/tmp/x")
+        #expect(PathDisplay.abbreviatingHome("/a/b", home: "/") == "/a/b")
+        #expect(PathDisplay.abbreviatingHome("/a/b", home: "") == "/a/b")
+    }
+
     @Test func duplicateIDRejected() {
         var c = AlertConfig()
         c.rules.append(c.rules[0])
         #expect(throws: AlertConfigError.self) { try AlertConfigStore.validate(c) }
     }
+}
+
+private final class LockedCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+    func increment() { lock.lock(); count += 1; lock.unlock() }
+    var value: Int { lock.lock(); defer { lock.unlock() }; return count }
 }

@@ -88,14 +88,13 @@ enum AlertCommand {
             case .list:
                 try output(try store.load(), json: json, store: store)
             default:
-                var config = try store.load()
-                try apply(action, to: &config)
-                try store.save(config)
+                // 読む → 変更 → 書くをロックで直列にする（同時に走る sic alert の変更を失わない）。
+                let config = try store.update { try apply(action, to: &$0) }
                 try output(config, json: json, store: store)
             }
             return 0
         } catch {
-            writeStderr("sic: \(error)")
+            writeStderr("sic: " + PathDisplay.abbreviatingHome("\(error)"))
             return 1
         }
     }
