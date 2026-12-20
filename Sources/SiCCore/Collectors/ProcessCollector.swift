@@ -21,10 +21,11 @@ enum ProcessMath {
         CounterMath.rate(previous: previousNanojoules, current: currentNanojoules, seconds: elapsedSeconds) / 1e9
     }
 
-    /// 表示名。proc_name が空なら実行ファイルのパスの末尾、それも無ければ "(pid)"。
-    static func displayName(procName: String?, path: String?, pid: Int32) -> String {
+    /// 表示名。proc_name が空なら実行ファイルのパスの末尾、それも無ければ fallback（レジストリの Creator 名など）、それも無ければ "(pid)"。
+    static func displayName(procName: String?, path: String?, fallback: String? = nil, pid: Int32) -> String {
         if let n = procName?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty { return n }
         if let p = path, let last = p.split(separator: "/").last, !last.isEmpty { return String(last) }
+        if let f = fallback?.trimmingCharacters(in: .whitespacesAndNewlines), !f.isEmpty { return f }
         return "(\(pid))"
     }
 }
@@ -83,7 +84,8 @@ public actor ProcessCollector {
             currentNames[pid] = (cur.startTime, name)
 
             var usage = ProcessUsage(pid: pid, name: name, cpuPercent: 0, footprintBytes: info.ri_phys_footprint,
-                                     diskReadBytesPerSec: 0, diskWriteBytesPerSec: 0, energyWatts: 0)
+                                     diskReadBytesPerSec: 0, diskWriteBytesPerSec: 0, energyWatts: 0,
+                                     neuralFootprintBytes: info.ri_neural_footprint)
             // 前回と同じプロセス（開始時刻が同じ）のときだけ差分を取る。PID が再利用されていたら基準に戻す。
             if let prev = previous[pid], prev.startTime == cur.startTime {
                 usage.cpuPercent = ProcessMath.cpuPercent(previousTicks: prev.cpuTicks, currentTicks: cpuTicks,
@@ -123,7 +125,7 @@ public actor ProcessCollector {
         String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
-    private static func resolveName(pid: Int32) -> String {
+    static func resolveName(pid: Int32, fallback: String? = nil) -> String {
         var nameBuf = [CChar](repeating: 0, count: nameBufferSize)
         let nameLen = proc_name(pid, &nameBuf, UInt32(nameBufferSize))
         let procName = nameLen > 0 ? Self.string(nameBuf) : nil
@@ -132,6 +134,6 @@ public actor ProcessCollector {
             var pathBuf = [CChar](repeating: 0, count: pathBufferSize)
             if proc_pidpath(pid, &pathBuf, UInt32(pathBufferSize)) > 0 { path = Self.string(pathBuf) }
         }
-        return ProcessMath.displayName(procName: procName, path: path, pid: pid)
+        return ProcessMath.displayName(procName: procName, path: path, fallback: fallback, pid: pid)
     }
 }

@@ -66,8 +66,8 @@ private func main() async -> Int32 {
         return 0
     case .gui, .open:
         return await GUILauncher.launch()
-    case .ps(let json):
-        return await PSCommand.run(json: json)
+    case .ps(let json, let kind):
+        return await PSCommand.run(kind: kind, json: json)
     case .alert(let action, let json):
         return AlertCommand.run(action, json: json)
     case .json(let once):
