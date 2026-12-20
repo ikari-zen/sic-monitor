@@ -10,6 +10,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private let model = MetricsModel()
     private let settings = SettingsModel(defaults: NotchSettingsStore.appDefaults())
     private lazy var settingsWindow = SettingsWindowController(settings: settings)
+    private lazy var mainWindow = MainWindowController(model: model)
     private let monitor = Monitor(interval: .seconds(1))
     private let notifier = AlertNotifier()
     private let forceStatusItem: Bool
@@ -29,10 +30,55 @@ final class AppController: NSObject, NSApplicationDelegate {
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification)
         observe(NSWorkspace.shared.notificationCenter, NSWorkspace.screensDidWakeNotification)
         if CommandLine.arguments.contains(LoginItem.enableArgument) { LoginItem.setEnabled(true) }
+        installMainMenu()
         layout()
         notifier.prepare()
         startMonitoring()
         observeSettings()
+        mainWindow.show()
+    }
+
+    /// ウィンドウを閉じても、ノッチ常駐を続けるために終了しない。
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Dock のアイコンのクリックで、閉じていたメインウィンドウを開く。
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { mainWindow.show() }
+        return true
+    }
+
+    @objc private func showMainWindow(_ sender: Any?) { mainWindow.show() }
+    @objc private func showSettings(_ sender: Any?) { openSettings() }
+
+    /// 最低限のメニュー（アプリ名・ウィンドウ）。⌘Q で終了、⌘W でウィンドウを閉じる、⌘, で設定。
+    private func installMainMenu() {
+        let name = AppIdentity.appName
+        let main = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu(title: name)
+        appMenu.addItem(withTitle: "\(name) について", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        let settingsItem = appMenu.addItem(withTitle: "設定…", action: #selector(showSettings(_:)), keyEquivalent: ",")
+        settingsItem.target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "\(name) を隠す", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "\(name) を終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "ウインドウ")
+        let show = windowMenu.addItem(withTitle: "\(name)", action: #selector(showMainWindow(_:)), keyEquivalent: "0")
+        show.target = self
+        windowMenu.addItem(withTitle: "閉じる", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowMenu.addItem(withTitle: "しまう", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        windowItem.submenu = windowMenu
+        main.addItem(windowItem)
+
+        NSApp.mainMenu = main
+        NSApp.windowsMenu = windowMenu
     }
 
     func applicationWillTerminate(_ notification: Notification) {

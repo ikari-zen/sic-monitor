@@ -115,19 +115,19 @@ private let builtInRight = CGRect(x: 848.5, y: 950, width: 663.5, height: 32)
     #expect(WingLayout.make(selection: [.cpu], availableLeft: wide, availableRight: wide)
             == WingLayout(left: [.cpu], right: []))
     #expect(WingLayout.make(selection: WingMetric.allCases, availableLeft: wide, availableRight: wide)
-            == WingLayout(left: [.cpu, .gpu, .ane], right: [.disk, .network]))
+            == WingLayout(left: [.cpu, .gpu, .ane, .memory], right: [.swap, .disk, .network]))
     #expect(WingLayout.make(selection: [.network, .gpu, .disk, .gpu], availableLeft: wide, availableRight: wide)
             == WingLayout(left: [.gpu, .disk], right: [.network]))
     #expect(WingLayout.make(selection: [], availableLeft: wide, availableRight: wide) == WingLayout(left: [], right: []))
 }
 
-@Test func allFiveFitOnTheMeasuredScreen() throws {
+@Test func allSevenFitOnTheMeasuredScreen() throws {
     let g = try #require(NotchScreenSelector.select(
         [.init(frame: builtInFrame, auxiliaryTopLeft: builtInLeft, auxiliaryTopRight: builtInRight, safeAreaTop: 32)],
         selection: WingMetric.allCases))
-    #expect(g.layout.left.count + g.layout.right.count == 5)
-    #expect(g.geometry.leftWing.width == 212)
-    #expect(g.geometry.rightWing.width == 144)
+    #expect(g.layout.left.count + g.layout.right.count == 7)
+    #expect(g.geometry.leftWing.width == 280)
+    #expect(g.geometry.rightWing.width == 212)
     #expect(g.geometry.leftWing.maxX == g.geometry.notch.minX)
     #expect(g.geometry.rightWing.minX == g.geometry.notch.maxX)
 }
@@ -136,7 +136,7 @@ private let builtInRight = CGRect(x: 848.5, y: 950, width: 663.5, height: 32)
     // 片側に 1 項目しか入らない狭い領域。
     let narrow = WingLayout.width(forItemCount: 1) + 10
     #expect(WingLayout.make(selection: WingMetric.allCases, availableLeft: narrow, availableRight: narrow)
-            == WingLayout(left: [.cpu], right: [.disk]))
+            == WingLayout(left: [.cpu], right: [.swap]))
     #expect(WingLayout.make(selection: [.cpu, .ane], availableLeft: 20, availableRight: narrow)
             == WingLayout(left: [], right: [.ane]))
 }

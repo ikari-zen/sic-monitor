@@ -56,7 +56,7 @@ macOS（Apple Silicon、検証環境: M4 MacBook Pro）向けの軽量なネイ�
    - ホバー／クリックで詳細パネル（SwiftUI + `GlassEffectContainer` + Swift Charts）を展開。
    - Liquid Glass は操作層・パネル枠に限定し、数値やグラフのコンテンツ層は二重透過させず可読性（コントラスト比 4.5:1 以上。WCAG 2.x SC 1.4.3 の通常テキスト）を確保する（HIG も「コンテンツ層に使わない」）。
    - 監視アプリ自身の負荷を抑えるため、更新間隔は **0.5〜1.0 秒**に留める。パネルが閉じている間は間隔を伸ばす、`Timer` の tolerance を使う、など（推測。実測で決める）。
-   - 常駐とログイン時の起動は `SMAppService.mainApp`（実装済み。2026-12-21、ad-hoc 署名の `~/Applications/SiC Monitor.app` で登録が通り、システムの項目一覧で enabled を確認。設定画面のトグルと `scripts/install.sh` の既定で登録・解除できる。再ビルドで署名が変わったときに外れるかは未確認）。Dock に出さない設定（`LSUIElement`）は設計の案で、通知との両立は未検証。
+   - 常駐とログイン時の起動は `SMAppService.mainApp`（実装済み。2026-12-21、ad-hoc 署名の `~/Applications/SiC Monitor.app` で登録が通り、システムの項目一覧で enabled を確認。設定画面のトグルと `scripts/install.sh` の既定で登録・解除できる。再ビルドで署名が変わったときに外れるかは未確認）。Dock にアイコンを出し、起動時にメインウィンドウを開く通常のアプリ（`LSUIElement` は使わない。2026-12-21 ユーザー決定）。ウィンドウを閉じてもノッチ常駐は続く。
 2. **CLI からの起動・操作（コマンド名: `sic`）**
    - `sic`: ターミナル上でライブ表示（`--json` で JSON 出力対応）。
    - `sic gui` / `sic open`: ノッチ常駐 GUI アプリ（`SiC Monitor.app`）を起動・フォーカス（bundle ID で探す）。

@@ -22,6 +22,8 @@ enum Palette {
     static let cpu = Color.blue
     static let gpu = Color.purple
     static let ane = Color.orange
+    static let memory = Color.mint
+    static let swap = Color.pink
     static let read = Color.teal
     static let write = Color.pink
     static let rx = Color.green
@@ -36,6 +38,8 @@ enum Palette {
         case .cpu: cpu
         case .gpu: gpu
         case .ane: ane
+        case .memory: memory
+        case .swap: swap
         case .disk: read
         case .network: rx
         }

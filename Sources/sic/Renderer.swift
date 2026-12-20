@@ -39,6 +39,14 @@ enum Renderer {
             lines.append("GPU  \(bar(g.deviceUtilization)) \(percent(g.deviceUtilization))")
         } else { lines.append("GPU  n/a (\(s.errors["gpu"] ?? "unknown"))") }
 
+        if let m = s.memory {
+            lines.append("Mem  \(bar(m.usedFraction)) \(percent(m.usedFraction))  \(bytes(m.usedBytes)) / \(bytes(m.totalBytes))")
+            lines.append("     App \(bytes(m.appBytes))  Wired \(bytes(m.wiredBytes))  圧縮 \(bytes(m.compressedBytes))  圧力 \(m.pressure.rawValue)")
+            if let used = m.swapUsedBytes, let total = m.swapTotalBytes {
+                lines.append("Swap \(bytes(used)) / \(bytes(total))")
+            }
+        } else { lines.append("Mem  n/a (\(s.errors["memory"] ?? "unknown"))") }
+
         if let a = s.ane {
             let power = a.powerWatts.map { String(format: "%.2f W", $0) } ?? "- W"
             let reason = a.unavailableReason.map { "  [\($0)]" } ?? ""

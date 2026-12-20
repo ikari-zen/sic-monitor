@@ -53,13 +53,22 @@ struct DetailView: View {
         .padding(.horizontal, 4)
     }
 
-    private var content: some View {
+    private var content: some View { DetailContent(model: model) }
+}
+
+/// 詳細の中身（各項目の数値とグラフ）。ノッチの詳細パネルとメインウィンドウで共有する。
+struct DetailContent: View {
+    let model: MetricsModel
+
+    var body: some View {
         let s = model.latest
         let samples = model.samples
         return VStack(alignment: .leading, spacing: 12) {
             CPUSection(cpu: s?.cpu, error: s?.errors["cpu"], gpu: s?.gpu, gpuError: s?.errors["gpu"], samples: samples)
             Divider()
             ANESection(display: model.ane, samples: samples)
+            Divider()
+            MemorySection(memory: s?.memory, error: s?.errors["memory"], samples: samples)
             Divider()
             DiskSection(disk: s?.disk, error: s?.errors["disk"], samples: samples)
             Divider()
@@ -203,6 +212,42 @@ private struct ANESection: View {
     }
 }
 
+private struct MemorySection: View {
+    let memory: MemoryMetrics?
+    let error: String?
+    let samples: [HistorySample]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            SectionTitle(title: "メモリ", trailing: memory.map { "\(MetricFormat.bytes($0.usedBytes)) / \(MetricFormat.bytes($0.totalBytes))" })
+            if let memory {
+                HStack(spacing: 12) {
+                    LabeledValue(label: "App", value: MetricFormat.bytes(memory.appBytes))
+                    LabeledValue(label: "Wired", value: MetricFormat.bytes(memory.wiredBytes))
+                    LabeledValue(label: "圧縮", value: MetricFormat.bytes(memory.compressedBytes))
+                    LabeledValue(label: "圧力", value: pressureText(memory.pressure))
+                }
+                MemoryChart(samples: samples)
+                if let used = memory.swapUsedBytes, let total = memory.swapTotalBytes {
+                    SectionTitle(title: "スワップ", trailing: "\(MetricFormat.bytes(used)) / \(MetricFormat.bytes(total))")
+                    RateChart(samples: samples, unit: .bytes, series: [("スワップ", Palette.swap, \.swapUsedBytes)])
+                }
+            } else {
+                Unavailable(reason: error)
+            }
+        }
+    }
+
+    private func pressureText(_ p: MemoryPressure) -> String {
+        switch p {
+        case .normal: "通常"
+        case .warning: "警告"
+        case .critical: "危険"
+        case .unknown: "不明"
+        }
+    }
+}
+
 private struct DiskSection: View {
     let disk: DiskMetrics?
     let error: String?
@@ -287,15 +332,42 @@ private struct UsageChart: View {
     }
 }
 
+/// メモリの使用率（0〜100%）の直近 60 秒。
+private struct MemoryChart: View {
+    let samples: [HistorySample]
+
+    var body: some View {
+        Chart {
+            ForEach(samples) { s in
+                if let v = s.memoryUsed {
+                    LineMark(x: .value("時刻", s.time), y: .value("使用率", v), series: .value("系列", "メモリ"))
+                        .foregroundStyle(Palette.memory)
+                }
+            }
+        }
+        .chartYScale(domain: 0...1)
+        .chartYAxis {
+            AxisMarks(values: [0, 0.5, 1]) { v in
+                AxisGridLine()
+                AxisValueLabel { if let d = v.as(Double.self) { Text(MetricFormat.percent(d)) } }
+                    .foregroundStyle(Palette.label)
+            }
+        }
+        .chartXAxis(.hidden)
+        .frame(height: Metrics.chartHeight)
+    }
+}
+
 private struct RateChart: View {
     enum Unit {
-        case bytesPerSecond, watts
+        case bytesPerSecond, watts, bytes
 
         /// 縦軸の上限の最小値。値がほぼ 0 でも線が中ほどに浮かないように、0 から始めてこの高さを取る。
         var minimumScale: Double {
             switch self {
             case .bytesPerSecond: 100_000   // 100 KB/s
             case .watts: 0.5
+            case .bytes: 100_000_000   // 100 MB
             }
         }
     }
@@ -342,6 +414,7 @@ private struct RateChart: View {
         switch unit {
         case .bytesPerSecond: MetricFormat.rate(v)
         case .watts: MetricFormat.watts(v)
+        case .bytes: MetricFormat.bytes(Int64(max(min(v, 1e15), 0)))
         }
     }
 }

@@ -12,21 +12,26 @@ struct HistorySample: Sendable, Identifiable, Equatable {
     var diskWriteBytesPerSec: Double?
     var netRxBytesPerSec: Double?
     var netTxBytesPerSec: Double?
+    var memoryUsed: Double?        // 0〜1
+    var swapUsedBytes: Double?
 
     var id: Date { time }
 
     init(time: Date, cpu: Double? = nil, gpu: Double? = nil, aneWatts: Double? = nil,
          diskReadBytesPerSec: Double? = nil, diskWriteBytesPerSec: Double? = nil,
-         netRxBytesPerSec: Double? = nil, netTxBytesPerSec: Double? = nil) {
+         netRxBytesPerSec: Double? = nil, netTxBytesPerSec: Double? = nil,
+         memoryUsed: Double? = nil, swapUsedBytes: Double? = nil) {
         self.time = time; self.cpu = cpu; self.gpu = gpu; self.aneWatts = aneWatts
         self.diskReadBytesPerSec = diskReadBytesPerSec; self.diskWriteBytesPerSec = diskWriteBytesPerSec
         self.netRxBytesPerSec = netRxBytesPerSec; self.netTxBytesPerSec = netTxBytesPerSec
+        self.memoryUsed = memoryUsed; self.swapUsedBytes = swapUsedBytes
     }
 
     init(_ s: SystemSnapshot) {
         self.init(time: s.timestamp, cpu: s.cpu?.overall, gpu: s.gpu?.deviceUtilization, aneWatts: s.ane?.powerWatts,
                   diskReadBytesPerSec: s.disk?.readBytesPerSec, diskWriteBytesPerSec: s.disk?.writeBytesPerSec,
-                  netRxBytesPerSec: s.network?.rxBytesPerSec, netTxBytesPerSec: s.network?.txBytesPerSec)
+                  netRxBytesPerSec: s.network?.rxBytesPerSec, netTxBytesPerSec: s.network?.txBytesPerSec,
+                  memoryUsed: s.memory?.usedFraction, swapUsedBytes: s.memory?.swapUsedBytes.map(Double.init))
     }
 }
 

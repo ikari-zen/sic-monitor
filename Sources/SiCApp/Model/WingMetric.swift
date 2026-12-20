@@ -1,6 +1,6 @@
 /// ノッチの両脇に出せる項目。宣言の順が表示の順（前半を左、後半を右）。
 enum WingMetric: String, CaseIterable, Codable, Sendable, Identifiable {
-    case cpu, gpu, ane, disk, network
+    case cpu, gpu, ane, memory, swap, disk, network
 
     /// 既定は CPU と ANE だけ。
     static let defaultSelection: [WingMetric] = [.cpu, .ane]
@@ -13,6 +13,8 @@ enum WingMetric: String, CaseIterable, Codable, Sendable, Identifiable {
         case .cpu: "CPU"
         case .gpu: "GPU"
         case .ane: "ANE（NPU）"
+        case .memory: "メモリ"
+        case .swap: "スワップ"
         case .disk: "Disk"
         case .network: "Network"
         }
@@ -24,6 +26,8 @@ enum WingMetric: String, CaseIterable, Codable, Sendable, Identifiable {
         case .cpu: "CPU"
         case .gpu: "GPU"
         case .ane: "ANE"
+        case .memory: "MEM"
+        case .swap: "SWP"
         case .disk: "DSK"
         case .network: "NET"
         }

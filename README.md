@@ -2,7 +2,7 @@
 
 <img src="Resources/AppIcon-preview.png" width="128" align="right" alt="SiC Monitor のアイコン">
 
-Apple Silicon の Mac 向けの、軽量なネイティブのリソース監視アプリ。MacBook のノッチの両脇に、CPU・GPU・**ANE（Apple Neural Engine）**・ディスク・ネットワークの状態を、リングゲージと波形で常に表示します。標準の「アクティビティモニタ」では見えない ANE の電力が見られます。
+Apple Silicon の Mac 向けの、軽量なネイティブのリソース監視アプリ。MacBook のノッチの両脇に、CPU・GPU・**ANE（Apple Neural Engine）**・メモリ・スワップ・ディスク・ネットワークの状態を、リングゲージと波形で常に表示します。標準の「アクティビティモニタ」では見えない ANE の電力が見られます。
 
 名前は、炭化ケイ素（SiC）の宝石モアサナイトから。Apple Silicon（Si）にちなみ、屈折率の高い透明な石を、Liquid Glass の見た目に重ねています。
 
@@ -41,7 +41,7 @@ scripts/install.sh --link-sic   # さらに ~/.local/bin/sic にリンクを作�
 
 ### アプリ
 
-起動するとノッチの両脇に表示が出ます（既定は CPU と ANE）。設定画面で、CPU・GPU・ANE・ディスク・ネットワークから表示する項目を選べます。
+起動するとノッチの両脇に表示が出ます（既定は CPU と ANE）。設定画面で、CPU・GPU・ANE・メモリ・スワップ・ディスク・ネットワークから表示する項目を選べます。通常のアプリとして Dock にも出て、起動時に詳細のウィンドウが開きます（閉じてもノッチの表示は続きます）。
 
 ### `sic`（CLI）
 
@@ -67,6 +67,7 @@ sic alert remove <id>
 | CPU | `host_processor_info` のコア別差分。P/E の判定は IODeviceTree の `cluster-type` |
 | GPU | IOKit の `AGXAccelerator` の `PerformanceStatistics`（`Device Utilization %`） |
 | **ANE** | IOReport（非公開 API）の AppleCLPC `Energy Counters` を、チャンネル ID を直接指定して購読。電力（W）を稼働強度として表示（% は取れません） |
+| メモリ・スワップ | `host_statistics64`（使用量は App＋Wired＋圧縮。アクティビティモニタの「使用メモリ」と同じ式）、`vm.swapusage`、`kern.memorystatus_vm_pressure_level` |
 | ディスク | 空き容量は `volumeAvailableCapacityKey`。速度は内蔵 SSD の `IOBlockStorageDriver` の `Statistics` |
 | ネットワーク | `sysctl` の `IFMIB_IFDATA`（64bit。`getifaddrs` は 32bit で巻き戻るため使わない）。合計は物理 NIC（`en*`）のみ |
 
