@@ -18,7 +18,10 @@ let package = Package(
             ]
         ),
         .executableTarget(name: "sic", dependencies: ["SiCCore"]),
+        // GUI アプリ（SiC Monitor.app の中身）。scripts/bundle.sh が .app に組み立てる。
+        .executableTarget(name: "SiCApp", dependencies: ["SiCCore"]),
         .testTarget(name: "SiCCoreTests", dependencies: ["SiCCore"]),
+        .testTarget(name: "SiCAppTests", dependencies: ["SiCApp"]),
     ],
     swiftLanguageModes: [.v6]
 )
