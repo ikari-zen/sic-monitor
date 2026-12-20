@@ -204,3 +204,16 @@ private final class LockedCounter: @unchecked Sendable {
     func increment() { lock.lock(); count += 1; lock.unlock() }
     var value: Int { lock.lock(); defer { lock.unlock() }; return count }
 }
+
+@Suite struct CanNotifyTests {
+    @Test func requiresBundleIDAndAppExtension() {
+        let app = URL(fileURLWithPath: "/Applications/SiC Monitor.app")
+        let xctest = URL(fileURLWithPath: "/Applications/Xcode.app/Contents/Developer/usr/bin/xctest")
+        let xctestBundle = URL(fileURLWithPath: "/tmp/Foo.xctest")
+        #expect(AlertNotifier.canNotify(bundleIdentifier: "x.y", bundleURL: app))
+        #expect(!AlertNotifier.canNotify(bundleIdentifier: nil, bundleURL: app))
+        #expect(!AlertNotifier.canNotify(bundleIdentifier: "com.apple.dt.xctest.tool", bundleURL: xctest))
+        #expect(!AlertNotifier.canNotify(bundleIdentifier: "x.y", bundleURL: xctestBundle))
+    }
+    @Test func notNotifiableUnderTestHost() { #expect(!AlertNotifier.canNotify) }
+}

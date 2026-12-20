@@ -5,7 +5,7 @@ import UserNotifications
 ///
 ///     let notifier = AlertNotifier(); notifier.start(monitor: monitor)
 ///
-/// 素の CLI やテスト（`Bundle.main.bundleIdentifier == nil`）では何もしない。
+/// 素の CLI やテスト（bundle ID が無い、または `.app` でない）では何もしない。
 /// （この環境で `UNUserNotificationCenter.current()` が例外で落ちるため。）
 @MainActor
 public final class AlertNotifier {
@@ -26,8 +26,14 @@ public final class AlertNotifier {
         self.engine = AlertEngine()
     }
 
-    /// 通知を出せる環境か（.app の中か）。
-    public nonisolated static var canNotify: Bool { Bundle.main.bundleIdentifier != nil }
+    /// 通知を出せる環境か（.app の中か）。xctest のホストも bundle ID を持つので、`.app` 拡張子も要る。
+    public nonisolated static var canNotify: Bool {
+        canNotify(bundleIdentifier: Bundle.main.bundleIdentifier, bundleURL: Bundle.main.bundleURL)
+    }
+
+    nonisolated static func canNotify(bundleIdentifier: String?, bundleURL: URL) -> Bool {
+        bundleIdentifier != nil && bundleURL.pathExtension == "app"
+    }
 
     /// 呼び出し側（GUI）の 1 本のストリームから `ingest(_:)` でスナップショットを渡す形。
     /// `Monitor.stream()` を別に購読すると、差分コレクターが二重に呼ばれて値がずれるため、通知側では購読しない。
