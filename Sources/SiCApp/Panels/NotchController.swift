@@ -7,12 +7,15 @@ import SwiftUI
 @Observable
 final class NotchPresentation {
     var geometry: NotchGeometry
+    /// 左右に出す項目（設定と画面の幅から決まる）。
+    var layout: WingLayout
     var panelFrame: CGRect
     var isExpanded = false
     var isPinned = false
 
-    init(geometry: NotchGeometry) {
+    init(geometry: NotchGeometry, layout: WingLayout) {
         self.geometry = geometry
+        self.layout = layout
         self.panelFrame = geometry.collapsedPanelFrame
     }
 }
@@ -26,6 +29,7 @@ final class NotchController: NSObject {
     private static let hoverCloseDelay: Duration = .milliseconds(350)
 
     private let model: MetricsModel
+    private let openSettings: () -> Void
     private let presentation: NotchPresentation
     private let panel: OverlayPanel
     private let hostingView: NSHostingView<NotchRootView>
@@ -33,9 +37,10 @@ final class NotchController: NSObject {
     private var localMonitor: Any?
     private var globalMonitor: Any?
 
-    init(model: MetricsModel, geometry: NotchGeometry) {
+    init(model: MetricsModel, geometry: NotchGeometry, layout: WingLayout, openSettings: @escaping () -> Void) {
         self.model = model
-        let presentation = NotchPresentation(geometry: geometry)
+        self.openSettings = openSettings
+        let presentation = NotchPresentation(geometry: geometry, layout: layout)
         self.presentation = presentation
         self.panel = OverlayPanel(contentRect: geometry.collapsedPanelFrame)
         self.hostingView = NSHostingView(rootView: NotchRootView(model: model, presentation: presentation,
@@ -64,9 +69,10 @@ final class NotchController: NSObject {
         panel.orderOut(nil)
     }
 
-    /// 画面の構成が変わったとき。
-    func update(geometry: NotchGeometry) {
+    /// 画面の構成か、表示する項目が変わったとき。
+    func update(geometry: NotchGeometry, layout: WingLayout) {
         presentation.geometry = geometry
+        presentation.layout = layout
         applyFrame()
     }
 
@@ -162,6 +168,9 @@ final class NotchController: NSObject {
                              action: #selector(menuTogglePinned), keyEquivalent: "")
         pin.target = self
         menu.addItem(pin)
+        let settings = NSMenuItem(title: "設定…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
         menu.addItem(.separator())
         let quit = NSMenuItem(title: "終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.target = NSApp
@@ -170,6 +179,11 @@ final class NotchController: NSObject {
     }
 
     @objc private func menuTogglePinned() { togglePinned() }
+
+    @objc private func menuOpenSettings() {
+        setExpanded(false)
+        openSettings()
+    }
 
     private func makeActions() -> DetailActions {
         DetailActions(togglePin: { [weak self] in self?.togglePinned() },
@@ -186,7 +200,7 @@ struct NotchRootView: View {
     var body: some View {
         let g = presentation.geometry
         VStack(spacing: Metrics.detailTopGap) {
-            WingsView(model: model, leftWidth: g.leftWing.width, notchWidth: g.notch.width,
+            WingsView(model: model, layout: presentation.layout, leftWidth: g.leftWing.width, notchWidth: g.notch.width,
                       rightWidth: g.rightWing.width, height: g.notch.height)
                 // 展開時はパネルが画面端でずれることがあるので、ノッチの位置に合わせる。
                 .offset(x: g.collapsedPanelFrame.midX - presentation.panelFrame.midX)

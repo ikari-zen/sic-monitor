@@ -8,10 +8,13 @@ final class AppController: NSObject, NSApplicationDelegate {
     static let forceStatusItemArgument = "--status-item"
 
     private let model = MetricsModel()
+    private let settings = SettingsModel(defaults: NotchSettingsStore.appDefaults())
+    private lazy var settingsWindow = SettingsWindowController(settings: settings)
     private let monitor = Monitor(interval: .seconds(1))
     private let notifier = AlertNotifier()
     private let forceStatusItem: Bool
     private var streamTask: Task<Void, Never>?
+    private var settingsTask: Task<Void, Never>?
     private var notch: NotchController?
     private var statusItem: StatusItemController?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -28,10 +31,12 @@ final class AppController: NSObject, NSApplicationDelegate {
         layout()
         notifier.prepare()
         startMonitoring()
+        observeSettings()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         streamTask?.cancel()
+        settingsTask?.cancel()
         for (center, token) in observers { center.removeObserver(token) }
         observers.removeAll()
         notch?.close()
@@ -49,6 +54,21 @@ final class AppController: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// 表示する項目が変わったら、すぐノッチの配置をやり直す（再起動不要）。
+    private func observeSettings() {
+        let changes = Observations { [settings] in settings.notchMetrics }
+        settingsTask = Task { [weak self] in
+            for await _ in changes {
+                guard let self else { return }
+                self.layout()
+            }
+        }
+    }
+
+    private func openSettings() {
+        settingsWindow.show()
+    }
+
     private func observe(_ center: NotificationCenter, _ name: Notification.Name) {
         let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.layout() }
@@ -63,22 +83,25 @@ final class AppController: NSObject, NSApplicationDelegate {
             NotchScreenSelector.Candidate(frame: $0.frame, auxiliaryTopLeft: $0.auxiliaryTopLeftArea,
                                           auxiliaryTopRight: $0.auxiliaryTopRightArea, safeAreaTop: $0.safeAreaInsets.top)
         }
-        let selected = forceStatusItem ? nil : NotchScreenSelector.select(candidates, wingWidth: Metrics.wingWidth)
+        let selected = forceStatusItem ? nil : NotchScreenSelector.select(candidates, selection: settings.notchMetrics)
 
         if let selected {
             statusItem?.close()
             statusItem = nil
             if let notch {
-                notch.update(geometry: selected.geometry)
+                notch.update(geometry: selected.geometry, layout: selected.layout)
             } else {
-                let controller = NotchController(model: model, geometry: selected.geometry)
+                let controller = NotchController(model: model, geometry: selected.geometry, layout: selected.layout,
+                                                 openSettings: { [weak self] in self?.openSettings() })
                 controller.show()
                 notch = controller
             }
         } else {
             notch?.close()
             notch = nil
-            if statusItem == nil { statusItem = StatusItemController(model: model) }
+            if statusItem == nil {
+                statusItem = StatusItemController(model: model, openSettings: { [weak self] in self?.openSettings() })
+            }
         }
     }
 }

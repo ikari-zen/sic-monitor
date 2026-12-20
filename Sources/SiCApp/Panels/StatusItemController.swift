@@ -7,20 +7,22 @@ import SwiftUI
 ///
 /// ただし `performClick` ではセッションが始まらず、ボタンの action だけが届いた（実機で確認）。
 /// 実際のクリックでセッションが始まるかは未確認なので、action も受け、セッションがないときは自分で開閉する。
-/// 右クリックは「終了」のメニュー。
+/// 右クリックは「設定…」と「終了」のメニュー。
 @MainActor
 final class StatusItemController: NSObject, @MainActor NSStatusItemExpandedInterfaceDelegate {
     /// ボタンと詳細パネルのすき間。
     private static let panelGap: CGFloat = 4
 
     private let model: MetricsModel
+    private let openSettings: () -> Void
     private let statusItem: NSStatusItem
     private let panel: OverlayPanel
     private let hostingView: NSHostingView<DetailView>
     private var globalMonitor: Any?
 
-    init(model: MetricsModel) {
+    init(model: MetricsModel, openSettings: @escaping () -> Void) {
         self.model = model
+        self.openSettings = openSettings
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         panel = OverlayPanel(contentRect: .zero, level: .popUpMenu)
         hostingView = NSHostingView(rootView: DetailView(model: model, isPinned: false,
@@ -57,7 +59,7 @@ final class StatusItemController: NSObject, @MainActor NSStatusItemExpandedInter
 
     @objc private func buttonClicked() {
         if NSApp.currentEvent?.type == .rightMouseUp {
-            showQuitMenu()
+            showContextMenu()
             return
         }
         // セッション中（delegate が開いた）なら、開閉はセッションに任せる。
@@ -65,9 +67,13 @@ final class StatusItemController: NSObject, @MainActor NSStatusItemExpandedInter
         if panel.isVisible { hidePanel() } else { showPanel() }
     }
 
-    private func showQuitMenu() {
+    private func showContextMenu() {
         dismiss()
         let menu = NSMenu()
+        let settings = NSMenuItem(title: "設定…", action: #selector(menuOpenSettings), keyEquivalent: ",")
+        settings.target = self
+        menu.addItem(settings)
+        menu.addItem(.separator())
         menu.addItem(NSMenuItem(title: "\(AppIdentity.appName) を終了", action: #selector(NSApplication.terminate(_:)),
                                 keyEquivalent: "q"))
         // メニューを付けている間は delegate が呼ばれない。出したらすぐ外す。
@@ -75,6 +81,8 @@ final class StatusItemController: NSObject, @MainActor NSStatusItemExpandedInter
         statusItem.button?.performClick(nil)
         statusItem.menu = nil
     }
+
+    @objc private func menuOpenSettings() { openSettings() }
 
     /// 閉じる。セッションがあれば cancel（delegate 経由で hidePanel が呼ばれる）、なければ直接。
     private func dismiss() {
