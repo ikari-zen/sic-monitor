@@ -41,6 +41,8 @@ struct WingReading: Equatable, Sendable {
     static let rateGaugeCeiling = 1_000_000_000.0
     /// 速度の波形の縦の上限の最小値。ほぼ 0 のとき、ノイズで波形が振り切れないように。
     static let rateTrendMinimumScale = 100_000.0
+    /// スワップの波形の縦の上限の最小値（100 MB）。
+    static let swapTrendMinimumScale = 100_000_000.0
 
     var metric: WingMetric
     var gauge: Gauge
@@ -62,6 +64,10 @@ struct WingReading: Equatable, Sendable {
             return usage(metric, latest.map { ($0.gpu?.deviceUtilization, $0.errors["gpu"]) }, trend: recent.map(\.gpu))
         case .ane:
             return ane(latest, trend: recent.map(\.aneWatts))
+        case .memory:
+            return memory(latest, trend: recent.map(\.memoryUsed))
+        case .swap:
+            return swap(latest, samples: recent)
         case .disk:
             return rate(metric, latest.map { s in (s.disk.map { $0.readBytesPerSec + $0.writeBytesPerSec }, s.errors["disk"]) },
                         trend: recent.map { sum($0.diskReadBytesPerSec, $0.diskWriteBytesPerSec) })
@@ -102,6 +108,38 @@ struct WingReading: Equatable, Sendable {
         case .unknown, .unavailable:
             return unavailable(.ane, reason: display.reason, trend: normalizedTrend)
         }
+    }
+
+    /// メモリ。ゲージは使用率。色はメモリプレッシャー（使用率が高いのは macOS では普通なので、使用率では変えない）。
+    private static func memory(_ latest: SystemSnapshot?, trend: [Double?]) -> WingReading {
+        let normalizedTrend = trend.map { $0.map(clamp01) }
+        guard let latest else { return waiting(.memory) }
+        guard let m = latest.memory else { return unavailable(.memory, reason: latest.errors["memory"], trend: normalizedTrend) }
+        let level: LoadLevel? = switch m.pressure {
+        case .warning: .elevated
+        case .critical: .high
+        case .normal, .unknown: nil
+        }
+        let f = m.usedFraction
+        return WingReading(metric: .memory, gauge: .value(f), valueText: String(MetricFormat.percent(f).dropLast()),
+                           trend: normalizedTrend, level: level,
+                           accessibilityText: "メモリ \(MetricFormat.percent(f))、\(MetricFormat.bytes(m.usedBytes))")
+    }
+
+    /// スワップ。ゲージは確保済み領域に対する使用量（領域は動的に増減する）。波形は直近の最大に合わせる。
+    private static func swap(_ latest: SystemSnapshot?, samples: [HistorySample]) -> WingReading {
+        let raw = samples.map(\.swapUsedBytes)
+        let peak = raw.compactMap { $0 }.filter(\.isFinite).max() ?? 0
+        let scale = max(peak, swapTrendMinimumScale)
+        let normalizedTrend = raw.map { $0.map { clamp01($0 / scale) } }
+        guard let latest else { return waiting(.swap) }
+        guard let m = latest.memory, let used = m.swapUsedBytes, let total = m.swapTotalBytes else {
+            return unavailable(.swap, reason: latest.errors["memory"], trend: normalizedTrend)
+        }
+        let f = total > 0 ? clamp01(Double(used) / Double(total)) : 0
+        return WingReading(metric: .swap, gauge: .value(f), valueText: MetricFormat.compactBytes(used),
+                           trend: normalizedTrend, level: nil,
+                           accessibilityText: "スワップ \(MetricFormat.bytes(used))")
     }
 
     /// 速度（bytes/sec）。ゲージは対数目盛り、波形は直近の最大に合わせる。

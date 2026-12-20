@@ -13,6 +13,7 @@ public actor Monitor {
     private let ane = ANECollector()
     private let disk = DiskCollector()
     private let network = NetworkCollector()
+    private let memory = MemoryCollector()
 
     /// 範囲外の interval は 0.5〜1.0 秒に丸める。
     public init(interval: Duration = .seconds(1)) {
@@ -47,8 +48,9 @@ public actor Monitor {
         if let why = ANEMetricsBuilder.errorMessage(for: aneValue) { errors["ane"] = why }
         let diskValue = record("disk", await Result { try await disk.sample() })
         let networkValue = record("network", await Result { try await network.sample() })
+        let memoryValue = record("memory", await Result { try await memory.sample() })
         return SystemSnapshot(timestamp: Date(), cpu: cpuValue, gpu: gpuValue, ane: aneValue,
-                              disk: diskValue, network: networkValue, errors: errors)
+                              disk: diskValue, network: networkValue, memory: memoryValue, errors: errors)
     }
 
     /// interval ごとの SystemSnapshot。開始時に基準を取り（捨てる）、interval 後の最初の要素から実測値。

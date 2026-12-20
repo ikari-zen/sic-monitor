@@ -122,3 +122,22 @@ private let t0 = Date(timeIntervalSince1970: 0)
     // 塗りは 2 点以上の連なりだけ。
     #expect(SparklineShape(values: [0.5], capacity: 30, closed: true).path(in: rect).isEmpty)
 }
+
+@Test func memoryAndSwapReadings() {
+    let m = MemoryMetrics(totalBytes: 16_000_000_000, usedBytes: 8_000_000_000, appBytes: 4_000_000_000,
+                          wiredBytes: 2_000_000_000, compressedBytes: 2_000_000_000,
+                          swapUsedBytes: 1_000_000_000, swapTotalBytes: 4_000_000_000, pressure: .warning)
+    let snap = SystemSnapshot(timestamp: Date(), memory: m)
+    let mem = WingReading.make(.memory, latest: snap, samples: [HistorySample(snap)])
+    #expect(mem.gauge == .value(0.5))
+    #expect(mem.level == .elevated)   // 色はメモリプレッシャーで決まる
+    let swap = WingReading.make(.swap, latest: snap, samples: [HistorySample(snap)])
+    #expect(swap.gauge == .value(0.25))
+    #expect(swap.valueText == "1.0G")
+    // スワップ領域が 0 のときは 0（0 除算しない）
+    var none = m; none.swapUsedBytes = 0; none.swapTotalBytes = 0
+    #expect(WingReading.make(.swap, latest: SystemSnapshot(timestamp: Date(), memory: none), samples: []).gauge == .value(0))
+    // 取れないとき
+    let missing = SystemSnapshot(timestamp: Date(), errors: ["memory": "x"])
+    #expect(WingReading.make(.memory, latest: missing, samples: []).gauge == .unavailable)
+}

@@ -73,6 +73,39 @@ public struct NetworkMetrics: Codable, Sendable, Equatable {
     }
 }
 
+public enum MemoryPressure: String, Codable, Sendable {
+    case normal, warning, critical, unknown
+
+    /// `kern.memorystatus_vm_pressure_level`: 1 = normal、2 = warning、4 = critical。
+    public init(sysctlLevel: Int32) {
+        switch sysctlLevel {
+        case 1: self = .normal
+        case 2: self = .warning
+        case 4: self = .critical
+        default: self = .unknown
+        }
+    }
+}
+
+public struct MemoryMetrics: Codable, Sendable, Equatable {
+    public var totalBytes: Int64
+    public var usedBytes: Int64            // App + Wired + 圧縮（Activity Monitor の「使用メモリ」）
+    public var appBytes: Int64
+    public var wiredBytes: Int64
+    public var compressedBytes: Int64
+    public var swapUsedBytes: Int64?       // 取れないときは nil
+    public var swapTotalBytes: Int64?      // 現在確保されているスワップ領域（動的に増減する。0 のことがある）
+    public var pressure: MemoryPressure
+    public init(totalBytes: Int64, usedBytes: Int64, appBytes: Int64, wiredBytes: Int64, compressedBytes: Int64,
+                swapUsedBytes: Int64?, swapTotalBytes: Int64?, pressure: MemoryPressure) {
+        self.totalBytes = totalBytes; self.usedBytes = usedBytes; self.appBytes = appBytes
+        self.wiredBytes = wiredBytes; self.compressedBytes = compressedBytes
+        self.swapUsedBytes = swapUsedBytes; self.swapTotalBytes = swapTotalBytes; self.pressure = pressure
+    }
+    /// 使用率（0〜1）。
+    public var usedFraction: Double { totalBytes > 0 ? min(max(Double(usedBytes) / Double(totalBytes), 0), 1) : 0 }
+}
+
 public struct SystemSnapshot: Codable, Sendable {
     public var timestamp: Date
     public var cpu: CPUMetrics?
@@ -80,11 +113,13 @@ public struct SystemSnapshot: Codable, Sendable {
     public var ane: ANEMetrics?
     public var disk: DiskMetrics?
     public var network: NetworkMetrics?
+    public var memory: MemoryMetrics?     // 古い JSON には無い（nil）
     public var errors: [String: String]   // メトリクス名 → 取れなかった理由
     public init(timestamp: Date, cpu: CPUMetrics? = nil, gpu: GPUMetrics? = nil, ane: ANEMetrics? = nil,
-                disk: DiskMetrics? = nil, network: NetworkMetrics? = nil, errors: [String: String] = [:]) {
+                disk: DiskMetrics? = nil, network: NetworkMetrics? = nil, memory: MemoryMetrics? = nil,
+                errors: [String: String] = [:]) {
         self.timestamp = timestamp; self.cpu = cpu; self.gpu = gpu; self.ane = ane
-        self.disk = disk; self.network = network; self.errors = errors
+        self.disk = disk; self.network = network; self.memory = memory; self.errors = errors
     }
 }
 

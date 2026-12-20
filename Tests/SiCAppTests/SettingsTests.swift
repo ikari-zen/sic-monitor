@@ -27,7 +27,7 @@ private func withTemporaryDefaults(_ body: (UserDefaults) throws -> Void) rethro
 
 @Test func notchMetricsIgnoreUnknownAndFallBackWhenEmpty() {
     withTemporaryDefaults { d in
-        d.set(["gpu", "memory"], forKey: NotchSettingsStore.notchMetricsKey)
+        d.set(["gpu", "bogus"], forKey: NotchSettingsStore.notchMetricsKey)
         #expect(NotchSettingsStore.loadNotchMetrics(from: d) == [.gpu])
         d.set([String](), forKey: NotchSettingsStore.notchMetricsKey)
         #expect(NotchSettingsStore.loadNotchMetrics(from: d) == [.cpu, .ane])

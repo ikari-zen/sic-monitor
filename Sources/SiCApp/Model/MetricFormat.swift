@@ -58,6 +58,17 @@ enum MetricFormat {
         return oneDecimal < 10 ? String(format: "%.1f%@", oneDecimal, suffix) : String(format: "%.0f%@", v, suffix)
     }
 
+    /// 狭い場所用の容量（例: "0"、"850M"、"3.5G"、"12G"）。
+    static func compactBytes(_ n: Int64) -> String {
+        let v = Double(max(n, 0))
+        switch v {
+        case giga...: return compact(v / giga, suffix: "G")
+        case mega...: return compact(v / mega, suffix: "M")
+        case kilo...: return compact(v / kilo, suffix: "K")
+        default: return "0"
+        }
+    }
+
     static func bytes(_ n: Int64) -> String {
         let gb = Double(max(n, 0)) / giga
         return gb >= wholeGigabytesThreshold ? String(format: "%.0f GB", gb) : String(format: "%.1f GB", gb)
