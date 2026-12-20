@@ -4,6 +4,10 @@ import SwiftUI
 
 /// ノッチのある画面がないとき（外部ディスプレイだけ）のメニューバー表示。
 /// クリックで詳細パネルを開く。開閉は macOS 27 の `expandedInterfaceDelegate` に任せる。
+///
+/// ただし `performClick` ではセッションが始まらず、ボタンの action だけが届いた（実機で確認）。
+/// 実際のクリックでセッションが始まるかは未確認なので、action も受け、セッションがないときは自分で開閉する。
+/// 右クリックは「終了」のメニュー。
 @MainActor
 final class StatusItemController: NSObject, @MainActor NSStatusItemExpandedInterfaceDelegate {
     /// ボタンと詳細パネルのすき間。
@@ -25,11 +29,16 @@ final class StatusItemController: NSObject, @MainActor NSStatusItemExpandedInter
         hostingView.sizingOptions = []
         panel.contentView = hostingView
         statusItem.expandedInterfaceDelegate = self
+        if let button = statusItem.button {
+            button.target = self
+            button.action = #selector(buttonClicked)
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        }
         refresh()
     }
 
     func close() {
-        statusItem.expandedInterfaceSession?.cancel()
+        dismiss()
         hidePanel()
         NSStatusBar.system.removeStatusItem(statusItem)
     }
@@ -42,6 +51,34 @@ final class StatusItemController: NSObject, @MainActor NSStatusItemExpandedInter
         let font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
         button.attributedTitle = NSAttributedString(string: "CPU \(cpu)  GPU \(gpu)", attributes: [.font: font])
         button.setAccessibilityLabel("\(AppIdentity.appName) CPU \(cpu) GPU \(gpu)")
+    }
+
+    // MARK: - クリック
+
+    @objc private func buttonClicked() {
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            showQuitMenu()
+            return
+        }
+        // セッション中（delegate が開いた）なら、開閉はセッションに任せる。
+        guard statusItem.expandedInterfaceSession == nil else { return }
+        if panel.isVisible { hidePanel() } else { showPanel() }
+    }
+
+    private func showQuitMenu() {
+        dismiss()
+        let menu = NSMenu()
+        menu.addItem(NSMenuItem(title: "\(AppIdentity.appName) を終了", action: #selector(NSApplication.terminate(_:)),
+                                keyEquivalent: "q"))
+        // メニューを付けている間は delegate が呼ばれない。出したらすぐ外す。
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    /// 閉じる。セッションがあれば cancel（delegate 経由で hidePanel が呼ばれる）、なければ直接。
+    private func dismiss() {
+        if let session = statusItem.expandedInterfaceSession { session.cancel() } else { hidePanel() }
     }
 
     // MARK: - NSStatusItemExpandedInterfaceDelegate
@@ -67,9 +104,11 @@ final class StatusItemController: NSObject, @MainActor NSStatusItemExpandedInter
         let frame = CGRect(x: x, y: anchor.minY - Self.panelGap - size.height, width: size.width, height: size.height)
         panel.setFrame(frame, display: true)
         panel.orderFrontRegardless()
-        // ほかのアプリをクリックしたら閉じる（ヘッダーの説明どおり、自分で cancel する）。
-        globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
-            MainActor.assumeIsolated { self?.statusItem.expandedInterfaceSession?.cancel() }
+        // ほかのアプリをクリックしたら閉じる（ヘッダーの説明どおり、セッションは自分で cancel する）。
+        if globalMonitor == nil {
+            globalMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+                MainActor.assumeIsolated { self?.dismiss() }
+            }
         }
     }
 
@@ -79,4 +118,3 @@ final class StatusItemController: NSObject, @MainActor NSStatusItemExpandedInter
         panel.orderOut(nil)
     }
 }
-
