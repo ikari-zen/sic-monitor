@@ -57,3 +57,8 @@ public enum ProcessRanking {
         [KeyPathComparator(\ProcessUsage.cpuPercent, order: .reverse)]
     }
 }
+
+extension ProcessUsage {
+    /// ディスクの読み書きの合計（bytes/sec）。並べ替えの鍵。
+    public var diskTotalBytesPerSec: Double { diskReadBytesPerSec + diskWriteBytesPerSec }
+}
