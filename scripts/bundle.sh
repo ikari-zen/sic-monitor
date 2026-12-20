@@ -78,8 +78,7 @@ PLIST
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 echo "==> codesign (ad-hoc)"
-# --deep は Contents/MacOS の補助の実行ファイルを署名し直さない（リンカーの ad-hoc 署名のまま残る）ので、先に署名する。
-codesign --force -s - --identifier "$BUNDLE_ID.$CLI_PRODUCT" "$APP/Contents/MacOS/$CLI_PRODUCT"
+# --deep で同梱の sic も署名し直される（識別子は codesign が付ける既定の値になる）。
 codesign --force --deep -s - "$APP"
 codesign --verify --deep --strict "$APP"
 
