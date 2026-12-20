@@ -34,8 +34,10 @@ struct WingReading: Equatable, Sendable {
 
     /// 波形に使う直近の点の数（1 秒間隔なので秒数）。
     static let trendLength = 30
-    /// ANE のゲージの満量（W）。Vision 実行時に約 1.6 W を実機で確認（仕様書）。上限は仮の値。
-    static let aneFullScaleWatts = 2.0
+    /// ANE のゲージの満量（W）。M4 の最大値は公表されておらず、実測もしていない（2026-12-21 ユーザー決定）。
+    /// 公開情報の目安: M1 の持続は約 5.5 W、ピークは約 4.7〜5.8 W、M2 は上限約 6 W（ane-guide.readthedocs.io）、
+    /// asitop は 8 W を固定値にしている。これらを超えて振り切れないよう 8 W とする。実機の Vision 実行時は約 1.6 W。
+    static let aneFullScaleWatts = 8.0
     /// 速度のゲージは対数目盛り。この範囲を 0〜1 に写す（1 KB/s〜1 GB/s）。
     static let rateGaugeFloor = 1_000.0
     static let rateGaugeCeiling = 1_000_000_000.0
