@@ -82,6 +82,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        mainWindow.shutdown()
         streamTask?.cancel()
         settingsTask?.cancel()
         for (center, token) in observers { center.removeObserver(token) }

@@ -59,20 +59,22 @@ struct DetailView: View {
 /// 詳細の中身（各項目の数値とグラフ）。ノッチの詳細パネルとメインウィンドウで共有する。
 struct DetailContent: View {
     let model: MetricsModel
+    /// 節のクリック。nil（ノッチの詳細パネル）なら節はクリックできない。
+    var onSelect: ((ProcessResource) -> Void)?
 
     var body: some View {
         let s = model.latest
         let samples = model.samples
         return VStack(alignment: .leading, spacing: 12) {
-            CPUSection(cpu: s?.cpu, error: s?.errors["cpu"], gpu: s?.gpu, gpuError: s?.errors["gpu"], samples: samples)
+            CPUSection(cpu: s?.cpu, error: s?.errors["cpu"], gpu: s?.gpu, gpuError: s?.errors["gpu"], samples: samples, onSelect: onSelect)
             Divider()
-            ANESection(display: model.ane, samples: samples)
+            ANESection(display: model.ane, samples: samples, onSelect: onSelect)
             Divider()
-            MemorySection(memory: s?.memory, error: s?.errors["memory"], samples: samples)
+            MemorySection(memory: s?.memory, error: s?.errors["memory"], samples: samples, onSelect: onSelect)
             Divider()
-            DiskSection(disk: s?.disk, error: s?.errors["disk"], samples: samples)
+            DiskSection(disk: s?.disk, error: s?.errors["disk"], samples: samples, onSelect: onSelect)
             Divider()
-            NetworkSection(network: s?.network, error: s?.errors["network"], samples: samples)
+            NetworkSection(network: s?.network, error: s?.errors["network"], samples: samples, onSelect: onSelect)
         }
         .foregroundStyle(.primary)
     }
@@ -129,22 +131,30 @@ private struct CPUSection: View {
     let gpu: GPUMetrics?
     let gpuError: String?
     let samples: [HistorySample]
+    var onSelect: ((ProcessResource) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            SectionTitle(title: "CPU", trailing: cpu.map { MetricFormat.percent($0.overall) })
-            if let cpu {
-                HStack(spacing: 12) {
-                    if let p = cpu.performance { LabeledValue(label: "P", value: MetricFormat.percent(p)) }
-                    if let e = cpu.efficiency { LabeledValue(label: "E", value: MetricFormat.percent(e)) }
+            VStack(alignment: .leading, spacing: 6) {
+                SectionTitle(title: "CPU", trailing: cpu.map { MetricFormat.percent($0.overall) })
+                if let cpu {
+                    HStack(spacing: 12) {
+                        if let p = cpu.performance { LabeledValue(label: "P", value: MetricFormat.percent(p)) }
+                        if let e = cpu.efficiency { LabeledValue(label: "E", value: MetricFormat.percent(e)) }
+                    }
+                    CoreBars(cores: cpu.cores)
+                } else {
+                    Unavailable(reason: error)
                 }
-                CoreBars(cores: cpu.cores)
-            } else {
-                Unavailable(reason: error)
             }
-            SectionTitle(title: "GPU", trailing: gpu.map { MetricFormat.percent($0.deviceUtilization) })
-            if gpu == nil { Unavailable(reason: gpuError) }
+            .selectable(.cpu, onSelect)
+            VStack(alignment: .leading, spacing: 6) {
+                SectionTitle(title: "GPU", trailing: gpu.map { MetricFormat.percent($0.deviceUtilization) })
+                if gpu == nil { Unavailable(reason: gpuError) }
+            }
+            .selectable(.gpu, onSelect)
             UsageChart(samples: samples)
+                .selectable(.cpu, onSelect)
         }
     }
 }
@@ -194,6 +204,7 @@ private struct CoreBars: View {
 private struct ANESection: View {
     let display: ANEDisplay
     let samples: [HistorySample]
+    var onSelect: ((ProcessResource) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -209,6 +220,7 @@ private struct ANESection: View {
                 RateChart(samples: samples, unit: .watts, series: [("電力", Palette.ane, \.aneWatts)])
             }
         }
+        .selectable(.ane, onSelect)
     }
 }
 
@@ -216,6 +228,7 @@ private struct MemorySection: View {
     let memory: MemoryMetrics?
     let error: String?
     let samples: [HistorySample]
+    var onSelect: ((ProcessResource) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -236,6 +249,7 @@ private struct MemorySection: View {
                 Unavailable(reason: error)
             }
         }
+        .selectable(.memory, onSelect)
     }
 
     private func pressureText(_ p: MemoryPressure) -> String {
@@ -252,6 +266,7 @@ private struct DiskSection: View {
     let disk: DiskMetrics?
     let error: String?
     let samples: [HistorySample]
+    var onSelect: ((ProcessResource) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -268,6 +283,7 @@ private struct DiskSection: View {
                 Unavailable(reason: error)
             }
         }
+        .selectable(.disk, onSelect)
     }
 }
 
@@ -275,6 +291,7 @@ private struct NetworkSection: View {
     let network: NetworkMetrics?
     let error: String?
     let samples: [HistorySample]
+    var onSelect: ((ProcessResource) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -290,6 +307,7 @@ private struct NetworkSection: View {
                 Unavailable(reason: error)
             }
         }
+        .selectable(.network, onSelect)
     }
 }
 
@@ -430,5 +448,46 @@ private struct Legend: View {
                 }
             }
         }
+    }
+}
+
+// MARK: - クリックできる節
+
+/// 節をクリックしてプロセスの一覧へ進めるようにする。`onSelect` が nil なら何もしない（ノッチの詳細パネル）。
+private struct SelectableSection: ViewModifier {
+    let resource: ProcessResource
+    let onSelect: ((ProcessResource) -> Void)?
+    @State private var isHovering = false
+
+    private static let hoverFillOpacity = 0.07
+    private static let cornerRadius: CGFloat = 8
+    private static let inset: CGFloat = 6
+
+    func body(content: Content) -> some View {
+        if let onSelect {
+            Button { onSelect(resource) } label: {
+                content
+                    .padding(Self.inset)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+                            .fill(Color.primary.opacity(isHovering ? Self.hoverFillOpacity : 0))
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .onHover { isHovering = $0 }
+            .help("クリックでプロセスを表示")
+            .accessibilityHint("\(resource.title) を使っているプロセスを表示")
+            .accessibilityAddTraits(.isButton)
+        } else {
+            content
+        }
+    }
+}
+
+private extension View {
+    func selectable(_ resource: ProcessResource, _ onSelect: ((ProcessResource) -> Void)?) -> some View {
+        modifier(SelectableSection(resource: resource, onSelect: onSelect))
     }
 }

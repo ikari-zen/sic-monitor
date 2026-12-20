@@ -1,12 +1,18 @@
 import Foundation
 import SiCCore
 
+/// `sic ps` で見るリソース。
+enum PSKind: Equatable {
+    case cpu, gpu, network, ane
+}
+
 enum Command: Equatable {
     case live
     case json(once: Bool)
     case gui
     case open
     case alert(AlertAction, json: Bool)
+    case ps(json: Bool, kind: PSKind)
     case help
 }
 
@@ -26,6 +32,23 @@ enum Arguments {
             var options = Options()
             let (action, json) = try AlertAction.parse(Array(args.dropFirst()))
             options.command = .alert(action, json: json)
+            return options
+        }
+        if args.first == "ps" {
+            var options = Options()
+            let rest = Array(args.dropFirst())
+            var kind = PSKind.cpu
+            var json = false
+            for a in rest {
+                switch a {
+                case "--json": json = true
+                case "--gpu": kind = .gpu
+                case "--net": kind = .network
+                case "--ane": kind = .ane
+                default: throw ArgumentError(description: "sic ps の引数は --json、--gpu、--net、--ane です")
+                }
+            }
+            options.command = .ps(json: json, kind: kind)
             return options
         }
         var json = false, once = false
@@ -64,6 +87,8 @@ enum Arguments {
       sic --json --once        2 回サンプリングして 2 回目を 1 行出力
       sic --interval <秒>      更新間隔（0.5〜1.0 秒に丸める。既定 1.0）
       sic gui | sic open       SiC Monitor.app を起動・前面に出す
+      sic ps [--gpu|--net|--ane] [--json]
+                               プロセス別の使用量を上位 30 件、1 回出力（CPU 降順。既定は CPU）
       sic alert list           アラートのルール一覧（--json 対応）
       sic alert enable <id> | disable <id>
       sic alert set <id> [--threshold N] [--duration 秒] [--cooldown 秒]
