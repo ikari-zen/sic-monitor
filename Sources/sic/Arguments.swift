@@ -7,6 +7,7 @@ enum Command: Equatable {
     case gui
     case open
     case alert(AlertAction, json: Bool)
+    case ps(json: Bool)
     case help
 }
 
@@ -26,6 +27,13 @@ enum Arguments {
             var options = Options()
             let (action, json) = try AlertAction.parse(Array(args.dropFirst()))
             options.command = .alert(action, json: json)
+            return options
+        }
+        if args.first == "ps" {
+            var options = Options()
+            let rest = Array(args.dropFirst())
+            guard rest.allSatisfy({ $0 == "--json" }) else { throw ArgumentError(description: "sic ps の引数は --json だけです") }
+            options.command = .ps(json: !rest.isEmpty)
             return options
         }
         var json = false, once = false
@@ -64,6 +72,7 @@ enum Arguments {
       sic --json --once        2 回サンプリングして 2 回目を 1 行出力
       sic --interval <秒>      更新間隔（0.5〜1.0 秒に丸める。既定 1.0）
       sic gui | sic open       SiC Monitor.app を起動・前面に出す
+      sic ps [--json]          プロセスを CPU 降順で上位 30 件、1 回出力（1 秒測る）
       sic alert list           アラートのルール一覧（--json 対応）
       sic alert enable <id> | disable <id>
       sic alert set <id> [--threshold N] [--duration 秒] [--cooldown 秒]
