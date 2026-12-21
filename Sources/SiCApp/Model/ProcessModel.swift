@@ -18,6 +18,8 @@ final class ProcessModel {
 
     func open(_ resource: ProcessResource) { setRoute(route.opening(resource)) }
     func goBack() { setRoute(route.goingBack) }
+    /// ノッチの詳細パネルなど、概要の外からそのリソースの詳細へ直接行く（今どの画面でも）。
+    func jump(to resource: ProcessResource) { setRoute(.detail(resource)) }
 
     /// ウィンドウを閉じたとき、次に開くと概要から始める（false にすると、詳細画面のまま再開する）。
     func windowClosed(resetToOverview: Bool) {

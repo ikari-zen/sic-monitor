@@ -31,6 +31,12 @@ final class MainWindowController {
         updateVisibility()
     }
 
+    /// そのリソースのプロセス一覧を、メインウィンドウで開く。
+    func showProcesses(_ resource: ProcessResource) {
+        processModel.jump(to: resource)
+        show()
+    }
+
     /// アプリ終了時。取得を止め、nettop の子プロセスを残さない。
     func shutdown() {
         for token in observers { NotificationCenter.default.removeObserver(token) }

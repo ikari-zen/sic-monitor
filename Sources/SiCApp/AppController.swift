@@ -141,7 +141,8 @@ final class AppController: NSObject, NSApplicationDelegate {
                 notch.update(geometry: selected.geometry, layout: selected.layout)
             } else {
                 let controller = NotchController(model: model, geometry: selected.geometry, layout: selected.layout,
-                                                 openSettings: { [weak self] in self?.openSettings() })
+                                                 openSettings: { [weak self] in self?.openSettings() },
+                                                 showProcesses: { [weak self] in self?.mainWindow.showProcesses($0) })
                 controller.show()
                 notch = controller
             }
@@ -149,7 +150,8 @@ final class AppController: NSObject, NSApplicationDelegate {
             notch?.close()
             notch = nil
             if statusItem == nil {
-                statusItem = StatusItemController(model: model, openSettings: { [weak self] in self?.openSettings() })
+                statusItem = StatusItemController(model: model, openSettings: { [weak self] in self?.openSettings() },
+                                                  showProcesses: { [weak self] in self?.mainWindow.showProcesses($0) })
             }
         }
     }

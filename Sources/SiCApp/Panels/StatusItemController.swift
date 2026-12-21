@@ -15,19 +15,27 @@ final class StatusItemController: NSObject, @MainActor NSStatusItemExpandedInter
 
     private let model: MetricsModel
     private let openSettings: () -> Void
+    private let showProcesses: (ProcessResource) -> Void
     private let statusItem: NSStatusItem
     private let panel: OverlayPanel
     private let hostingView: NSHostingView<DetailView>
     private var globalMonitor: Any?
 
-    init(model: MetricsModel, openSettings: @escaping () -> Void) {
+    init(model: MetricsModel, openSettings: @escaping () -> Void, showProcesses: @escaping (ProcessResource) -> Void) {
         self.model = model
         self.openSettings = openSettings
+        self.showProcesses = showProcesses
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         panel = OverlayPanel(contentRect: .zero, level: .popUpMenu)
         hostingView = NSHostingView(rootView: DetailView(model: model, isPinned: false,
                                                          actions: DetailActions(togglePin: nil, quit: { NSApp.terminate(nil) })))
         super.init()
+        hostingView.rootView = DetailView(model: model, isPinned: false,
+                                          actions: DetailActions(togglePin: nil, quit: { NSApp.terminate(nil) },
+                                                                 showProcesses: { [weak self] resource in
+                                                                     self?.dismiss()
+                                                                     self?.showProcesses(resource)
+                                                                 }))
         hostingView.sizingOptions = []
         panel.contentView = hostingView
         statusItem.expandedInterfaceDelegate = self
