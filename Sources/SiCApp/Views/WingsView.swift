@@ -13,15 +13,14 @@ struct WingsView: View {
 
     var body: some View {
         let latest = model.latest
-        let samples = model.samples
         HStack(spacing: 0) {
             if leftWidth > 0 {
-                wing(edge: .leading, metrics: layout.left, latest: latest, samples: samples)
+                wing(edge: .leading, metrics: layout.left, latest: latest)
                     .frame(width: leftWidth)
             }
             Color.clear.frame(width: notchWidth)
             if rightWidth > 0 {
-                wing(edge: .trailing, metrics: layout.right, latest: latest, samples: samples)
+                wing(edge: .trailing, metrics: layout.right, latest: latest)
                     .frame(width: rightWidth)
             }
         }
@@ -29,14 +28,13 @@ struct WingsView: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private func reading(_ metric: WingMetric, latest: SystemSnapshot?, samples: [HistorySample]) -> WingReading {
-        let r = WingReading.make(metric, latest: latest, samples: samples)
+    private func reading(_ metric: WingMetric, latest: SystemSnapshot?) -> WingReading {
+        let r = WingReading.make(metric, latest: latest)
         return DemoLoad.current.map(r.demo) ?? r
     }
 
     /// 外側の下の角だけ丸めた黒い地。ノッチ側は角を付けず、ノッチとつながって見えるようにする。
-    private func wing(edge: HorizontalEdge, metrics: [WingMetric], latest: SystemSnapshot?,
-                      samples: [HistorySample]) -> some View {
+    private func wing(edge: HorizontalEdge, metrics: [WingMetric], latest: SystemSnapshot?) -> some View {
         let r = Metrics.wingCornerRadius
         let shape = UnevenRoundedRectangle(topLeadingRadius: 0,
                                            bottomLeadingRadius: edge == .leading ? r : 0,
@@ -44,7 +42,7 @@ struct WingsView: View {
                                            topTrailingRadius: 0)
         return HStack(spacing: WingLayout.itemSpacing) {
             ForEach(metrics) { metric in
-                WingItemView(reading: reading(metric, latest: latest, samples: samples))
+                WingItemView(reading: reading(metric, latest: latest))
                     .frame(width: WingLayout.itemWidth)
             }
         }
@@ -58,16 +56,16 @@ struct WingsView: View {
 
 /// 1 項目: 左に宝石、右にラベル（3 文字）と数値（2 行）。割合が高いほど宝石が強く光る。
 /// 宝石は飾り（読み上げない）。色だけに頼らず、数値の文字を常に添える。
-struct WingItemView: View, Equatable {
+struct WingItemView: View {
     let reading: WingReading
     /// 指定すると、その時刻で止めて描く（確認用の描画）。
     var pinnedTime: Double?
 
     var body: some View {
         HStack(spacing: Metrics.wingItemInnerSpacing) {
-            GemView(style: GemStyle.make(gauge: reading.gauge), seed: seed, pinnedTime: pinnedTime)
+            GemView(style: GemStyle.make(reading: reading), seed: seed, pinnedTime: pinnedTime)
             VStack(alignment: .leading, spacing: 1) {
-                Text(reading.metric.shortLabel)
+                Text(reading.metric.shortLabel + reading.pressureMarker)
                     .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(Palette.wingSecondaryText)
                     .lineLimit(1)

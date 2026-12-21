@@ -113,6 +113,16 @@ enum GemPainter {
     private static let hueCycleSeconds = 24.0
 
     private static let fireStops = Palette.gemFire.map(GemRGB.init)
+    /// 赤みを混ぜる強さの上限。
+    private static let warmthStrength = 0.8
+
+    /// ファイアの色に赤み（0〜1。0.5 で琥珀、1 で赤）を混ぜる。
+    static func warmed(_ color: GemRGB, warmth: Double) -> GemRGB {
+        guard warmth > 0 else { return color }
+        let w = min(max(warmth, 0), 1)
+        let target = GemRGB(Palette.gemWarning).mixed(with: GemRGB(Palette.gemCritical), min(max((w - 0.5) / 0.5, 0), 1))
+        return color.mixed(with: target, warmthStrength)
+    }
 
     /// ファイアの環の位置 p（0〜5 で一周）の色。
     static func fireColor(_ p: Double) -> GemRGB {
@@ -135,7 +145,7 @@ enum GemPainter {
 
         // 後ろの光（ファイアが濃いほど強い）。
         if fire > 0.05 {
-            let glow = fireColor(1.5 + shift).color
+            let glow = warmed(fireColor(1.5 + shift), warmth: style.warmth).color
             let center = CGPoint(x: size.width / 2, y: size.height * 0.55)
             let r = body.width * 0.62
             context.fill(Path(ellipseIn: CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)),
@@ -149,8 +159,8 @@ enum GemPainter {
             case .crown: Palette.gemDullCrown
             case .pavilion: Palette.gemDullPavilion
             }
-            let fireA = fireColor(facet.a + shift)
-            var fireB = fireColor(facet.b + shift)
+            let fireA = warmed(fireColor(facet.a + shift), warmth: style.warmth)
+            var fireB = warmed(fireColor(facet.b + shift), warmth: style.warmth)
             if facet.part == .pavilion { fireB = fireB.mixed(with: GemRGB(Palette.gemShade), 0.65) }
             let colorA = GemRGB(dullA).mixed(with: fireA, fire).scaled(bright)
             let colorB = GemRGB(dullB).mixed(with: fireB, fire).scaled(bright)

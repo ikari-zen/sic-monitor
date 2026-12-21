@@ -23,6 +23,9 @@ enum Palette {
     static let gemDullTable: (UInt32, UInt32) = (0xFFFFFF, 0xDDE7F2)
     /// パビリオンの暗い側（ファイアの色にこの割合だけ混ぜて暗くする）。
     static let gemShade: UInt32 = 0x1E2760
+    /// メモリプレッシャーの赤み: 警告は琥珀、危険は赤。ファイアの色にこれを混ぜる。
+    static let gemWarning: UInt32 = 0xFFB347
+    static let gemCritical: UInt32 = 0xFF4D4D
     static let gemEdge = Color.white
 
     static let cpu = Color.blue

@@ -4,42 +4,27 @@ import SiCCore
 import Testing
 @testable import SiCApp
 
-private func samples(_ n: Int, _ make: (Int) -> HistorySample) -> [HistorySample] { (0..<n).map(make) }
 private let t0 = Date(timeIntervalSince1970: 0)
 
-@Test func loadLevelThresholds() {
-    #expect(LoadLevel.make(0) == .normal)
-    #expect(LoadLevel.make(0.59) == .normal)
-    #expect(LoadLevel.make(0.6) == .elevated)
-    #expect(LoadLevel.make(0.84) == .elevated)
-    #expect(LoadLevel.make(0.85) == .high)
-    #expect(LoadLevel.make(.nan) == .normal)
-}
-
-@Test func cpuReadingUsesUsageAndLastThirtySeconds() {
+@Test func cpuReadingUsesUsage() {
     let s = SystemSnapshot(timestamp: t0, cpu: CPUMetrics(overall: 0.9, efficiency: nil, performance: nil, cores: []))
-    let history = samples(45) { i in HistorySample(time: t0 + Double(i), cpu: i == 44 ? 1.5 : (i == 40 ? nil : 0.1)) }
-    let r = WingReading.make(.cpu, latest: s, samples: history)
+    let r = WingReading.make(.cpu, latest: s)
     #expect(r.gauge == .value(0.9))
     #expect(r.valueText == "90")
-    #expect(r.level == .high)
-    #expect(r.trend.count == WingReading.trendLength)
-    #expect(r.trend.last == 1.0)          // 範囲外は丸める
-    #expect(r.trend[r.trend.count - 5] == nil)  // 欠けた点は欠けのまま
+    #expect(r.level == nil)   // level はメモリプレッシャー専用
     #expect(r.accessibilityText == "CPU 90%")
 }
 
 @Test func readingBeforeFirstSnapshotWaits() {
     for m in WingMetric.allCases {
-        let r = WingReading.make(m, latest: nil, samples: [])
+        let r = WingReading.make(m, latest: nil)
         #expect(r.gauge == .waiting)
-        #expect(r.trend.isEmpty)
     }
 }
 
 @Test func missingMetricIsUnavailableWithReason() {
     let s = SystemSnapshot(timestamp: t0, errors: ["gpu": "no accelerator"])
-    let r = WingReading.make(.gpu, latest: s, samples: [])
+    let r = WingReading.make(.gpu, latest: s)
     #expect(r.gauge == .unavailable)
     #expect(r.valueText == "n/a")
     #expect(r.level == nil)
@@ -48,16 +33,15 @@ private let t0 = Date(timeIntervalSince1970: 0)
 
 @Test func aneReadingScalesPowerToGauge() {
     let s = SystemSnapshot(timestamp: t0, ane: ANEMetrics(activity: .active, powerWatts: 1.6, source: .clpc))
-    let r = WingReading.make(.ane, latest: s, samples: [HistorySample(time: t0, aneWatts: WingReading.aneFullScaleWatts * 2)])
+    let r = WingReading.make(.ane, latest: s)
     #expect(r.gauge == .value(1.6 / WingReading.aneFullScaleWatts))
     #expect(r.valueText == "1.6W")
-    #expect(r.trend == [1.0])
-    #expect(r.level == LoadLevel.make(1.6 / WingReading.aneFullScaleWatts))
+    #expect(r.level == nil)
 }
 
 @Test func aneUnavailableIsQuietNA() {
     let s = SystemSnapshot(timestamp: t0, errors: ["ane": "CLPC unavailable"])
-    let r = WingReading.make(.ane, latest: s, samples: [])
+    let r = WingReading.make(.ane, latest: s)
     #expect(r.gauge == .unavailable)
     #expect(r.valueText == "n/a")
     #expect(r.accessibilityText.contains("CLPC unavailable"))
@@ -66,28 +50,17 @@ private let t0 = Date(timeIntervalSince1970: 0)
 @Test func aneWithoutPowerShowsActivityOnly() {
     let s = SystemSnapshot(timestamp: t0, ane: ANEMetrics(activity: .active, powerWatts: nil, source: .unavailable),
                            errors: ["ane": "no counters"])
-    #expect(WingReading.make(.ane, latest: s, samples: []).gauge == .activity(isActive: true))
+    #expect(WingReading.make(.ane, latest: s).gauge == .activity(isActive: true))
     let idle = SystemSnapshot(timestamp: t0, ane: ANEMetrics(activity: .idle, powerWatts: nil, source: .unavailable))
-    #expect(WingReading.make(.ane, latest: idle, samples: []).gauge == .activity(isActive: false))
+    #expect(WingReading.make(.ane, latest: idle).gauge == .activity(isActive: false))
 }
 
 @Test func rateReadingSumsAndUsesLogGauge() {
     let s = SystemSnapshot(timestamp: t0, network: NetworkMetrics(rxBytesPerSec: 900_000, txBytesPerSec: 100_000, interfaces: []))
-    let history = [HistorySample(time: t0, netRxBytesPerSec: 150_000, netTxBytesPerSec: 50_000),
-                   HistorySample(time: t0 + 1, netRxBytesPerSec: 50_000, netTxBytesPerSec: nil),
-                   HistorySample(time: t0 + 2, netRxBytesPerSec: 50_000, netTxBytesPerSec: 50_000)]
-    let r = WingReading.make(.network, latest: s, samples: history)
+    let r = WingReading.make(.network, latest: s)
     #expect(r.gauge == .value(0.5))   // 1 MB/s は 1 KB/s〜1 GB/s の対数でちょうど中央
     #expect(r.valueText == "1.0M")
     #expect(r.level == nil)
-    #expect(r.trend == [1.0, nil, 0.5])
-}
-
-@Test func rateTrendHasAMinimumScale() {
-    let history = [HistorySample(time: t0, diskReadBytesPerSec: 10_000, diskWriteBytesPerSec: 0)]
-    let s = SystemSnapshot(timestamp: t0, disk: DiskMetrics(availableBytes: 1, totalBytes: 2, readBytesPerSec: 10_000,
-                                                            writeBytesPerSec: 0, isAccessing: false))
-    #expect(WingReading.make(.disk, latest: s, samples: history).trend == [0.1])
 }
 
 @Test func logFractionBounds() {
@@ -117,18 +90,20 @@ private let t0 = Date(timeIntervalSince1970: 0)
                           wiredBytes: 2_000_000_000, compressedBytes: 2_000_000_000,
                           swapUsedBytes: 1_000_000_000, swapTotalBytes: 4_000_000_000, pressure: .warning)
     let snap = SystemSnapshot(timestamp: Date(), memory: m)
-    let mem = WingReading.make(.memory, latest: snap, samples: [HistorySample(snap)])
+    let mem = WingReading.make(.memory, latest: snap)
     #expect(mem.gauge == .value(0.5))
-    #expect(mem.level == .elevated)   // 色はメモリプレッシャーで決まる
-    let swap = WingReading.make(.swap, latest: snap, samples: [HistorySample(snap)])
+    #expect(mem.level == .elevated)   // 宝石はメモリプレッシャーで光る
+    #expect(mem.pressureMarker == "!")
+    #expect(mem.accessibilityText.hasSuffix("プレッシャー警告"))
+    let swap = WingReading.make(.swap, latest: snap)
     #expect(swap.gauge == .value(0.25))
     #expect(swap.valueText == "1.0G")
     // スワップ領域が 0 のときは 0（0 除算しない）
     var none = m; none.swapUsedBytes = 0; none.swapTotalBytes = 0
-    #expect(WingReading.make(.swap, latest: SystemSnapshot(timestamp: Date(), memory: none), samples: []).gauge == .value(0))
+    #expect(WingReading.make(.swap, latest: SystemSnapshot(timestamp: Date(), memory: none)).gauge == .value(0))
     // 取れないとき
     let missing = SystemSnapshot(timestamp: Date(), errors: ["memory": "x"])
-    #expect(WingReading.make(.memory, latest: missing, samples: []).gauge == .unavailable)
+    #expect(WingReading.make(.memory, latest: missing).gauge == .unavailable)
 }
 
 @Test func defaultSelectionIsCPUGPUANEMemorySplitTwoAndTwo() {

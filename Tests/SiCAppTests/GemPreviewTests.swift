@@ -14,14 +14,18 @@ func renderGemStrips() throws {
     let dir = try #require(previewDirectory)
     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     let metrics: [WingMetric] = [.cpu, .gpu, .ane, .memory]
-    func reading(_ m: WingMetric, _ gauge: WingReading.Gauge, _ text: String) -> WingReading {
-        WingReading(metric: m, gauge: gauge, valueText: text, trend: [], level: nil, accessibilityText: "")
+    func reading(_ m: WingMetric, _ gauge: WingReading.Gauge, _ text: String, level: LoadLevel? = nil) -> WingReading {
+        WingReading(metric: m, gauge: gauge, valueText: text, level: level, accessibilityText: "")
     }
     let rows: [(String, [WingReading])] = [0.0, 0.15, 0.4, 0.7, 0.95, 1.0].map { f in
         ("\(f)", metrics.map { reading($0, .value(f), "\(Int(f * 100))") })
     } + [
         ("n/a", metrics.map { reading($0, .unavailable, "n/a") }),
         ("waiting", metrics.map { reading($0, .waiting, "") }),
+        ("MEM 50% 通常", [reading(.memory, .value(0.5), "50")]),
+        ("MEM warning", [reading(.memory, .value(0.5), "50", level: .elevated)]),
+        ("MEM critical", [reading(.memory, .value(0.5), "50", level: .high)]),
+        ("ANE 1.6W", [reading(.ane, .value(0.2), "1.6W")]),
         ("activity", [reading(.ane, .activity(isActive: true), ""), reading(.ane, .activity(isActive: false), "")]),
     ]
     let strip = VStack(alignment: .leading, spacing: 4) {
@@ -49,6 +53,6 @@ func renderGemStrips() throws {
         let tiff = try #require(image.tiffRepresentation)
         let rep = try #require(NSBitmapImageRep(data: tiff))
         let png = try #require(rep.representation(using: .png, properties: [:]))
-        try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("gem-strip-\(Int(scale))x.png"))
+        try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("gem-strip-v2-\(Int(scale))x.png"))
     }
 }

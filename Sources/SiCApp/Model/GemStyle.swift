@@ -17,6 +17,8 @@ struct GemStyle: Equatable, Sendable {
     var fire: Double
     /// きらめき（4 方向の星）の数（0〜4）。
     var glintCount: Int
+    /// 赤み（0〜1）。0 は虹色のまま。メモリプレッシャーのときだけ: 0.5 は琥珀（警告）、1 は赤（危険）。
+    var warmth: Double = 0
     /// 瞬きの速さ（周期/秒）。0 なら静止（タイマーを持たない）。動くときは固定値（割合で連続に変えると、位相が毎秒とぶ）。
     var twinkleHz: Double
 
@@ -49,7 +51,46 @@ struct GemStyle: Equatable, Sendable {
                         fire: pow(f, 1.1), glintCount: glints, twinkleHz: hz)
     }
 
-    /// 常駐ビューのゲージから。稼働だけ分かる（電力は取れない）ときは、稼働なら中程度、待機なら 0。
+    /// メモリ用の入口。宝石はプレッシャーで光らせ、使用率では光らせない（普段は静止）。
+    /// 警告は中程度（グリント 2、琥珀）、危険は強く（グリント 4、赤）。
+    static func memory(level: LoadLevel?) -> GemStyle {
+        switch level {
+        case .elevated:
+            var s = make(fraction: warningFraction)
+            s.warmth = warningWarmth
+            s.fire = warningFire   // 色（琥珀）が見えるよう、ファイアを濃くする
+            return s
+        case .high:
+            var s = make(fraction: criticalFraction)
+            s.warmth = 1
+            s.fire = 1
+            return s
+        case .normal, nil:
+            return make(fraction: 0)
+        }
+    }
+
+    static let warningFraction = 0.5
+    static let criticalFraction = 0.95
+    static let warningWarmth = 0.5
+    static let warningFire = 0.8
+
+    /// ANE の宝石だけの感度。平方根の曲線で割合を写す（8W 満量で実測 1.6W は 0.2 → 約 0.45）。
+    /// 数値・ゲージ・詳細パネルには使わない。
+    static func aneSensitivity(_ fraction: Double) -> Double {
+        fraction.isFinite ? min(max(fraction, 0), 1).squareRoot() : 0
+    }
+
+    /// 常駐ビューの 1 項目から。項目ごとの光らせ方（メモリはプレッシャー、ANE は高感度、ほかはゲージの割合）。
+    static func make(reading: WingReading) -> GemStyle {
+        switch (reading.metric, reading.gauge) {
+        case (.memory, .value): memory(level: reading.level)
+        case (.ane, .value(let f)): make(fraction: aneSensitivity(f))
+        default: make(gauge: reading.gauge)
+        }
+    }
+
+    /// ゲージから。稼働だけ分かる（電力は取れない）ときは、稼働なら中程度、待機なら 0。
     static func make(gauge: WingReading.Gauge) -> GemStyle {
         switch gauge {
         case .value(let f): make(fraction: f)

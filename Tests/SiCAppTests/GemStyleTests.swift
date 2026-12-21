@@ -71,9 +71,9 @@ import Testing
     // どの項目でも、WingReading のゲージから同じ対応で宝石が決まる（ディスク・ネットワークは対数目盛りの割合）。
     let s = SystemSnapshot(timestamp: Date(timeIntervalSince1970: 0),
                            network: NetworkMetrics(rxBytesPerSec: 1_000_000, txBytesPerSec: 0, interfaces: []))
-    let r = WingReading.make(.network, latest: s, samples: [])
+    let r = WingReading.make(.network, latest: s)
     #expect(GemStyle.make(gauge: r.gauge) == GemStyle.make(fraction: 0.5))
-    #expect(GemStyle.make(gauge: WingReading.make(.cpu, latest: nil, samples: []).gauge).glintCount == 0)
+    #expect(GemStyle.make(gauge: WingReading.make(.cpu, latest: nil).gauge).glintCount == 0)
 }
 
 @Test func gemFireWheelWrapsAround() {
@@ -101,10 +101,10 @@ import Testing
     #expect(DemoLoad.fraction(from: ["--demo-load=2"]) == nil)
     #expect(DemoLoad.fraction(from: ["--demo-load=abc"]) == nil)
     #expect(DemoLoad.fraction(from: ["--demo-load=nan"]) == nil)
-    let r = WingReading.make(.cpu, latest: nil, samples: []).demo(0.5)
+    let r = WingReading.make(.cpu, latest: nil).demo(0.5)
     #expect(r.gauge == .value(0.5) && r.valueText == "50")
     #expect(r.accessibilityText == "CPU 50%")
-    let disk = WingReading.make(.disk, latest: nil, samples: [])
+    let disk = WingReading.make(.disk, latest: nil)
     #expect(disk.demo(0.5) == disk)
 }
 
@@ -121,4 +121,43 @@ import Testing
     #expect(step < 0.8)
     // 強さは 0.2〜1。
     #expect((0..<100).allSatisfy { (0.2...1.0).contains(GemPainter.twinkle(time: Double($0) * 0.13, hz: hz, phase: 0.71)) })
+}
+
+@Test func memoryGemFollowsPressureNotUsage() {
+    #expect(GemStyle.memory(level: nil) == GemStyle.make(fraction: 0))
+    #expect(GemStyle.memory(level: .normal) == GemStyle.make(fraction: 0))
+    let warning = GemStyle.memory(level: .elevated)
+    #expect(warning.glintCount == 2 && warning.isAnimated)
+    #expect(warning.warmth == GemStyle.warningWarmth)
+    let critical = GemStyle.memory(level: .high)
+    #expect(critical.glintCount == 4 && critical.isAnimated)
+    #expect(critical.warmth == 1)
+    #expect(critical.warmth > warning.warmth && critical.fire > warning.fire && warning.fire == GemStyle.warningFire)
+    #expect(GemStyle.make(fraction: 0.5).warmth == 0)
+    // 使用率が 95% でも、プレッシャーが通常なら静止。
+    let m = MemoryMetrics(totalBytes: 100, usedBytes: 95, appBytes: 0, wiredBytes: 0, compressedBytes: 0,
+                          swapUsedBytes: nil, swapTotalBytes: nil, pressure: .normal)
+    let calm = WingReading.make(.memory, latest: SystemSnapshot(timestamp: Date(timeIntervalSince1970: 0), memory: m))
+    #expect(calm.gauge == .value(0.95) && calm.valueText == "95")
+    #expect(GemStyle.make(reading: calm) == GemStyle.make(fraction: 0))
+    #expect(calm.pressureMarker == "")
+    var hot = m; hot.pressure = .critical
+    let crit = WingReading.make(.memory, latest: SystemSnapshot(timestamp: Date(timeIntervalSince1970: 0), memory: hot))
+    #expect(crit.pressureMarker == "!!" && crit.accessibilityText.hasSuffix("プレッシャー危険"))
+    #expect(GemStyle.make(reading: crit) == critical)
+}
+
+@Test func aneGemIsMoreSensitiveButGaugeIsUnchanged() {
+    #expect(GemStyle.aneSensitivity(0) == 0)
+    #expect(abs(GemStyle.aneSensitivity(1.6 / WingReading.aneFullScaleWatts) - 0.447) < 0.001)
+    #expect(GemStyle.aneSensitivity(1) == 1)
+    #expect(GemStyle.aneSensitivity(.nan) == 0)
+    #expect(GemStyle.aneSensitivity(-1) == 0)
+    #expect(GemStyle.aneSensitivity(5) == 1)
+    let s = SystemSnapshot(timestamp: Date(timeIntervalSince1970: 0), ane: ANEMetrics(activity: .active, powerWatts: 1.6, source: .clpc))
+    let r = WingReading.make(.ane, latest: s)
+    #expect(r.gauge == .value(0.2) && r.valueText == "1.6W")   // ゲージと数値は変えない
+    let style = GemStyle.make(reading: r)
+    #expect(style.isAnimated && (1...2).contains(style.glintCount))
+    #expect(GemStyle.make(fraction: 0.2).glintCount == 0)
 }
