@@ -6,6 +6,8 @@ struct GemView: View {
     let style: GemStyle
     /// 項目ごとに色相をずらす（0〜1）。隣り合う宝石が同じ色にならないように。
     var seed: Double = 0
+    /// 線（輪郭と稜線）の色。
+    var line = GemRGB(0xFFFFFF)
     /// 指定すると、その時刻で止めて描く（確認用の描画）。
     var pinnedTime: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -37,9 +39,9 @@ struct GemView: View {
 
     /// time が nil なら静止（グリントは固定の強さ、色相は回さない）。
     private func canvas(time: Double?) -> some View {
-        let style = style, seed = seed
+        let style = style, seed = seed, line = line
         return Canvas { context, size in
-            GemPainter.draw(in: &context, size: size, style: style, seed: seed, time: time)
+            GemPainter.draw(in: &context, size: size, style: style, seed: seed, line: line, time: time)
         }
     }
 }
@@ -57,6 +59,18 @@ struct GemRGB: Equatable {
 
     func mixed(with o: GemRGB, _ t: Double) -> GemRGB {
         GemRGB(r: r + (o.r - r) * t, g: g + (o.g - g) * t, b: b + (o.b - b) * t)
+    }
+    /// 相対輝度（WCAG）。
+    var luminance: Double {
+        func lin(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+        return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+    }
+    /// 黒地でのコントラスト比。
+    var contrastOnBlack: Double { (luminance + 0.05) / 0.05 }
+    /// 彩度を落とす（s=1 でそのまま、0 で同じ明るさの灰色）。
+    func desaturated(_ s: Double) -> GemRGB {
+        let gray = 0.2126 * r + 0.7152 * g + 0.0722 * b
+        return GemRGB(r: gray, g: gray, b: gray).mixed(with: self, min(max(s, 0), 1))
     }
     func scaled(_ k: Double) -> GemRGB { GemRGB(r: r * k, g: g * k, b: b * k) }
     var color: Color { Color(.sRGB, red: r, green: g, blue: b) }
@@ -107,6 +121,10 @@ enum GemPainter {
     private static let glints: [(at: CGPoint, radius: Double, phase: Double)] = [
         (n(430, 335), 5.5, 0), (n(690, 468), 5, 0.37), (n(400, 600), 4.5, 0.71), (n(610, 560), 4, 0.13),
     ]
+    /// グリントの大きさ（pt）を決めた時の宝石の幅。宝石の幅に比例して縮める。
+    private static let referenceBodyWidth = 26.0
+    /// グリントを線の色へ寄せる割合。
+    private static let glintTint = 0.3
     /// 瞬きなし（静止）のときのグリントの強さ。
     private static let staticGlint = 0.85
     /// 色相が一周する秒数（回転するとき）。
@@ -117,11 +135,11 @@ enum GemPainter {
     private static let warmthStrength = 0.8
 
     /// ファイアの色に赤み（0〜1。0.5 で琥珀、1 で赤）を混ぜる。
-    static func warmed(_ color: GemRGB, warmth: Double) -> GemRGB {
+    static func warmed(_ color: GemRGB, warmth: Double, strength: Double = warmthStrength) -> GemRGB {
         guard warmth > 0 else { return color }
         let w = min(max(warmth, 0), 1)
         let target = GemRGB(Palette.gemWarning).mixed(with: GemRGB(Palette.gemCritical), min(max((w - 0.5) / 0.5, 0), 1))
-        return color.mixed(with: target, warmthStrength)
+        return color.mixed(with: target, strength)
     }
 
     /// ファイアの環の位置 p（0〜5 で一周）の色。
@@ -133,7 +151,7 @@ enum GemPainter {
         return fireStops[i].mixed(with: fireStops[(i + 1) % fireStops.count], pos - pos.rounded(.down))
     }
 
-    static func draw(in context: inout GraphicsContext, size: CGSize, style: GemStyle, seed: Double, time: Double?) {
+    static func draw(in context: inout GraphicsContext, size: CGSize, style: GemStyle, seed: Double, line: GemRGB, time: Double?) {
         let body = Metrics.wingGemBody
         let origin = CGPoint(x: (size.width - body.width) / 2, y: (size.height - body.height) / 2 + 0.5)
         func pt(_ p: CGPoint) -> CGPoint { CGPoint(x: origin.x + p.x * body.width, y: origin.y + p.y * body.height) }
@@ -177,20 +195,20 @@ enum GemPainter {
         }
 
         // 稜線と外形。
-        let edgeAlpha = 0.2 + 0.5 * bright
+        let edgeAlpha = 0.35 + 0.5 * bright
         var lines = Path()
         for (a, b) in edges { lines.move(to: pt(a)); lines.addLine(to: pt(b)) }
-        context.stroke(lines, with: .color(Palette.gemEdge.opacity(edgeAlpha)), lineWidth: 0.5)
+        context.stroke(lines, with: .color(line.color.opacity(edgeAlpha)), lineWidth: 0.6)
         var outer = Path()
         outer.addLines(outline.map(pt))
         outer.closeSubpath()
-        context.stroke(outer, with: .color(Palette.gemEdge.opacity(0.35 + 0.6 * bright)),
-                       style: StrokeStyle(lineWidth: 0.8, lineJoin: .round))
+        context.stroke(outer, with: .color(line.color.opacity(0.5 + 0.5 * bright)),
+                       style: StrokeStyle(lineWidth: 0.9, lineJoin: .round))
 
         // きらめき。
         for glint in glints.prefix(style.glintCount) {
             let strength = time.map { twinkle(time: $0, hz: style.twinkleHz, phase: glint.phase) } ?? staticGlint
-            drawGlint(in: &context, at: pt(glint.at), radius: glint.radius * (0.55 + 0.45 * strength), alpha: strength)
+            drawGlint(in: &context, at: pt(glint.at), radius: glint.radius * body.width / referenceBodyWidth * (0.55 + 0.45 * strength), alpha: strength, tint: line)
         }
     }
 
@@ -201,7 +219,7 @@ enum GemPainter {
     }
 
     /// 4 方向の星。
-    private static func drawGlint(in context: inout GraphicsContext, at p: CGPoint, radius r: Double, alpha: Double) {
+    private static func drawGlint(in context: inout GraphicsContext, at p: CGPoint, radius r: Double, alpha: Double, tint: GemRGB) {
         let waist = r * 0.16
         var s = Path()
         s.move(to: CGPoint(x: p.x, y: p.y - r))
@@ -214,6 +232,7 @@ enum GemPainter {
         s.addQuadCurve(to: CGPoint(x: p.x - waist, y: p.y - waist), control: p)
         s.addQuadCurve(to: CGPoint(x: p.x, y: p.y - r), control: p)
         s.closeSubpath()
-        context.fill(s, with: .color(Color.white.opacity(alpha)))
+        // 白〜線の色（白寄り）。
+        context.fill(s, with: .color(GemRGB(0xFFFFFF).mixed(with: tint, glintTint).color.opacity(alpha)))
     }
 }

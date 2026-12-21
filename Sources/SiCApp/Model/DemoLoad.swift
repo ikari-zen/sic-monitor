@@ -23,10 +23,9 @@ extension WingReading {
         case .cpu, .gpu, .ane, .memory:
             var r = self
             r.gauge = .value(fraction)
-            r.valueText = String(Int((fraction * 100).rounded()))
             // メモリの宝石はプレッシャーで光るので、割合に応じて段階を付ける。
             if metric == .memory { r.level = fraction >= 0.9 ? .high : (fraction >= 0.5 ? .elevated : nil) }
-            r.accessibilityText = "\(metric.shortLabel) \(r.valueText)%"
+            r.accessibilityText = "\(metric.shortLabel) \(Int((fraction * 100).rounded()))%"
             return r
         case .swap, .disk, .network:
             return self

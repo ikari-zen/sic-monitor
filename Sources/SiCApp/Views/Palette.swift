@@ -28,6 +28,21 @@ enum Palette {
     static let gemCritical: UInt32 = 0xFF4D4D
     static let gemEdge = Color.white
 
+    /// 宝石の線（輪郭と稜線）の色。リソースの色（cpu=青 …）を、黒地で見えるよう明るくしたもの（0xRRGGBB）。
+    /// 黒地でのコントラスト 4.5:1 以上。青・紫・オレンジ・ミントは、色相だけでなく明るさにも差を付けてある
+    /// （青が最も暗く、ミントが最も明るい。色覚の違いでも見分けが付くように）。
+    static func gemLine(for metric: WingMetric) -> UInt32 {
+        switch metric {
+        case .cpu: 0x4A8DFF
+        case .gpu: 0xB88CFF
+        case .ane: 0xFF9A2E
+        case .memory: 0x5BF2C8
+        case .swap: 0xFF7DB8
+        case .disk: 0x3CCFD6
+        case .network: 0x7BE36B
+        }
+    }
+
     static let cpu = Color.blue
     static let gpu = Color.purple
     static let ane = Color.orange
@@ -58,11 +73,12 @@ enum Palette {
 enum Metrics {
     /// 常駐ビューの 1 項目の中身（幅と余白は WingLayout）。高さ 32pt に上下 4pt の余白を残す。
     /// 宝石の絵の枠（グリントがはみ出せる余白を含む）と、宝石本体の大きさ。
-    static let wingGemCanvas = CGSize(width: 30, height: 24)
-    static let wingGemBody = CGSize(width: 26, height: 20)
-    static let wingItemInnerSpacing: CGFloat = 3
+    static let wingGemCanvas = CGSize(width: 24, height: 16)
+    static let wingGemBody = CGSize(width: 20, height: 14)
+    static let wingItemInnerSpacing: CGFloat = 0
+    static let wingLabelSize: CGFloat = 7
     /// 常駐ビューの外側の角丸。
-    static let wingCornerRadius: CGFloat = 10
+    static let wingCornerRadius: CGFloat = 8
     /// 設定ウィンドウの幅。
     static let settingsWidth: CGFloat = 360
     /// 詳細パネルの幅。

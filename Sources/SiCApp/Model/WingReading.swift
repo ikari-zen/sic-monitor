@@ -28,8 +28,6 @@ struct WingReading: Equatable, Sendable {
     static let rateGaugeCeiling = 1_000_000_000.0
     var metric: WingMetric
     var gauge: Gauge
-    /// 宝石の脇に出す短い数値（例: "42"、"1.6W"、"12M"）。なければ空。
-    var valueText: String
     /// メモリプレッシャーの段階（メモリだけ。ほかは nil）。宝石を光らせるのはこちら。
     var level: LoadLevel?
     /// 読み上げ用。
@@ -71,7 +69,7 @@ struct WingReading: Equatable, Sendable {
         guard let v = reading.0, v.isFinite else { return unavailable(metric, reason: reading.1) }
         let f = clamp01(v)
         let text = MetricFormat.percent(f)
-        return WingReading(metric: metric, gauge: .value(f), valueText: String(text.dropLast()),
+        return WingReading(metric: metric, gauge: .value(f),
                            level: nil, accessibilityText: "\(metric.shortLabel) \(text)")
     }
 
@@ -80,12 +78,12 @@ struct WingReading: Equatable, Sendable {
         let display = ANEDisplay.make(latest)
         if let w = latest.ane?.powerWatts, w.isFinite {
             let f = clamp01(w / aneFullScaleWatts)
-            return WingReading(metric: .ane, gauge: .value(f), valueText: MetricFormat.compactWatts(w),
+            return WingReading(metric: .ane, gauge: .value(f),
                                level: nil, accessibilityText: "ANE \(MetricFormat.watts(w)) \(display.statusText)")
         }
         switch display.status {
         case .active, .idle:
-            return WingReading(metric: .ane, gauge: .activity(isActive: display.status == .active), valueText: "",
+            return WingReading(metric: .ane, gauge: .activity(isActive: display.status == .active),
                                level: nil, accessibilityText: "ANE \(display.statusText)、電力 n/a")
         case .unknown, .unavailable:
             return unavailable(.ane, reason: display.reason)
@@ -107,7 +105,7 @@ struct WingReading: Equatable, Sendable {
         case .normal, nil: ""
         }
         let f = m.usedFraction
-        return WingReading(metric: .memory, gauge: .value(f), valueText: String(MetricFormat.percent(f).dropLast()),
+        return WingReading(metric: .memory, gauge: .value(f),
                            level: level,
                            accessibilityText: "メモリ \(MetricFormat.percent(f))、\(MetricFormat.bytes(m.usedBytes))\(pressure)")
     }
@@ -119,7 +117,7 @@ struct WingReading: Equatable, Sendable {
             return unavailable(.swap, reason: latest.errors["memory"])
         }
         let f = total > 0 ? clamp01(Double(used) / Double(total)) : 0
-        return WingReading(metric: .swap, gauge: .value(f), valueText: MetricFormat.compactBytes(used),
+        return WingReading(metric: .swap, gauge: .value(f),
                            level: nil, accessibilityText: "スワップ \(MetricFormat.bytes(used))")
     }
 
@@ -127,17 +125,17 @@ struct WingReading: Equatable, Sendable {
     private static func rate(_ metric: WingMetric, _ reading: (Double?, String?)?) -> WingReading {
         guard let reading else { return waiting(metric) }
         guard let v = reading.0, v.isFinite else { return unavailable(metric, reason: reading.1) }
-        return WingReading(metric: metric, gauge: .value(logFraction(v)), valueText: MetricFormat.compactRate(v),
+        return WingReading(metric: metric, gauge: .value(logFraction(v)),
                            level: nil, accessibilityText: "\(metric.shortLabel) \(MetricFormat.rate(v))")
     }
 
     private static func waiting(_ metric: WingMetric) -> WingReading {
-        WingReading(metric: metric, gauge: .waiting, valueText: "", level: nil,
+        WingReading(metric: metric, gauge: .waiting, level: nil,
                     accessibilityText: "\(metric.shortLabel) 取得中")
     }
 
     private static func unavailable(_ metric: WingMetric, reason: String?) -> WingReading {
-        WingReading(metric: metric, gauge: .unavailable, valueText: "n/a", level: nil,
+        WingReading(metric: metric, gauge: .unavailable, level: nil,
                     accessibilityText: "\(metric.shortLabel) n/a" + (reason.map { "（\($0)）" } ?? ""))
     }
 

@@ -92,9 +92,9 @@ private let builtInRight = CGRect(x: 848.5, y: 950, width: 663.5, height: 32)
 @Test func wingWidthGrowsWithItemCount() {
     #expect(WingLayout.width(forItemCount: 0) == 0)
     // 余白 10 + 6、項目 60、すき間 8。
-    #expect(WingLayout.width(forItemCount: 1) == 76)
-    #expect(WingLayout.width(forItemCount: 2) == 144)
-    #expect(WingLayout.width(forItemCount: 3) == 212)
+    #expect(WingLayout.width(forItemCount: 1) == 42)
+    #expect(WingLayout.width(forItemCount: 2) == 78)
+    #expect(WingLayout.width(forItemCount: 3) == 114)
 }
 
 @Test func wingCapacityIsTheInverseOfWidth() {
@@ -126,8 +126,8 @@ private let builtInRight = CGRect(x: 848.5, y: 950, width: 663.5, height: 32)
         [.init(frame: builtInFrame, auxiliaryTopLeft: builtInLeft, auxiliaryTopRight: builtInRight, safeAreaTop: 32)],
         selection: WingMetric.allCases))
     #expect(g.layout.left.count + g.layout.right.count == 7)
-    #expect(g.geometry.leftWing.width == 280)
-    #expect(g.geometry.rightWing.width == 212)
+    #expect(g.geometry.leftWing.width == 150)
+    #expect(g.geometry.rightWing.width == 114)
     #expect(g.geometry.leftWing.maxX == g.geometry.notch.minX)
     #expect(g.geometry.rightWing.minX == g.geometry.notch.maxX)
 }
@@ -144,7 +144,7 @@ private let builtInRight = CGRect(x: 848.5, y: 950, width: 663.5, height: 32)
 @Test func emptyWingKeepsTheNotchInThePanel() throws {
     let g = try #require(NotchGeometry.make(screenFrame: builtInFrame, auxiliaryTopLeft: builtInLeft,
                                             auxiliaryTopRight: builtInRight, safeAreaTop: 32,
-                                            leftWingWidth: 76, rightWingWidth: 0))
+                                            leftWingWidth: 42, rightWingWidth: 0))
     #expect(g.rightWing.width == 0)
-    #expect(g.collapsedPanelFrame == CGRect(x: 663.5 - 76, y: 950, width: 76 + 185, height: 32))
+    #expect(g.collapsedPanelFrame == CGRect(x: 663.5 - 42, y: 950, width: 42 + 185, height: 32))
 }
