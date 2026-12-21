@@ -102,7 +102,7 @@ import Testing
     #expect(DemoLoad.fraction(from: ["--demo-load=abc"]) == nil)
     #expect(DemoLoad.fraction(from: ["--demo-load=nan"]) == nil)
     let r = WingReading.make(.cpu, latest: nil).demo(0.5)
-    #expect(r.gauge == .value(0.5) && r.valueText == "50")
+    #expect(r.gauge == .value(0.5))
     #expect(r.accessibilityText == "CPU 50%")
     let disk = WingReading.make(.disk, latest: nil)
     #expect(disk.demo(0.5) == disk)
@@ -138,7 +138,7 @@ import Testing
     let m = MemoryMetrics(totalBytes: 100, usedBytes: 95, appBytes: 0, wiredBytes: 0, compressedBytes: 0,
                           swapUsedBytes: nil, swapTotalBytes: nil, pressure: .normal)
     let calm = WingReading.make(.memory, latest: SystemSnapshot(timestamp: Date(timeIntervalSince1970: 0), memory: m))
-    #expect(calm.gauge == .value(0.95) && calm.valueText == "95")
+    #expect(calm.gauge == .value(0.95))
     #expect(GemStyle.make(reading: calm) == GemStyle.make(fraction: 0))
     #expect(calm.pressureMarker == "")
     var hot = m; hot.pressure = .critical
@@ -156,8 +156,57 @@ import Testing
     #expect(GemStyle.aneSensitivity(5) == 1)
     let s = SystemSnapshot(timestamp: Date(timeIntervalSince1970: 0), ane: ANEMetrics(activity: .active, powerWatts: 1.6, source: .clpc))
     let r = WingReading.make(.ane, latest: s)
-    #expect(r.gauge == .value(0.2) && r.valueText == "1.6W")   // ゲージと数値は変えない
+    #expect(r.gauge == .value(0.2))   // ゲージは変えない
     let style = GemStyle.make(reading: r)
     #expect(style.isAnimated && (1...2).contains(style.glintCount))
     #expect(GemStyle.make(fraction: 0.2).glintCount == 0)
 }
+
+@Test func lineColorsAreReadableOnBlackAndDistinct() {
+    for m in WingMetric.allCases {
+        let c = GemRGB(Palette.gemLine(for: m))
+        #expect(c.contrastOnBlack >= 4.5, "\(m)")
+    }
+    // 既定の 4 項目は、色相だけでなく明るさにも差がある（青が最も暗く、ミントが最も明るい）。
+    let lum = [WingMetric.cpu, .gpu, .ane, .memory].map { GemRGB(Palette.gemLine(for: $0)).luminance }
+    #expect(lum.min() == lum[0] && lum.max() == lum[3])
+    for i in 0..<lum.count { for j in (i + 1)..<lum.count { #expect(abs(lum[i] - lum[j]) > 0.05) } }
+    let all = WingMetric.allCases.map { Palette.gemLine(for: $0) }
+    #expect(Set(all).count == all.count)
+}
+
+@Test func lineSaturationFollowsStateAndLoad() {
+    let idle = GemStyle.make(fraction: 0), busy = GemStyle.make(fraction: 1)
+    #expect(idle.lineSaturation == GemStyle.minimumLineSaturation)
+    #expect(busy.lineSaturation == 1)
+    #expect(GemStyle.make(fraction: 0.5).lineSaturation > idle.lineSaturation)
+    #expect(GemStyle.make(fraction: .nan).lineSaturation == GemStyle.minimumLineSaturation)
+    let waiting = GemStyle.make(fraction: nil, state: .waiting), missing = GemStyle.make(fraction: nil, state: .unavailable)
+    #expect(missing.lineSaturation < waiting.lineSaturation && waiting.lineSaturation < idle.lineSaturation)
+}
+
+@Test func lineColorKeepsTheResourceHueAndDesaturates() {
+    let full = GemStyle.lineColor(for: .cpu, style: GemStyle.make(fraction: 1))
+    #expect(full == GemRGB(Palette.gemLine(for: .cpu)))
+    let dull = GemStyle.lineColor(for: .cpu, style: GemStyle.make(fraction: 0))
+    #expect(dull.b > dull.r)                      // 青みは残る
+    #expect(dull.b - dull.r < full.b - full.r)    // 彩度は落ちる
+    let gray = GemStyle.lineColor(for: .cpu, style: GemStyle.make(fraction: nil, state: .unavailable))
+    #expect(abs(gray.b - gray.r) < (full.b - full.r) * 0.2)
+    // 4 つの項目は、くすんだ状態でも線の色が互いに違う。
+    let dulls = [WingMetric.cpu, .gpu, .ane, .memory].map { GemStyle.lineColor(for: $0, style: idleStyle) }
+    for i in 0..<dulls.count { for j in (i + 1)..<dulls.count { #expect(dulls[i] != dulls[j]) } }
+}
+
+private let idleStyle = GemStyle.make(fraction: 0)
+
+@Test func memoryPressureLineColorWinsOverMint() {
+    let normal = GemStyle.lineColor(for: .memory, style: GemStyle.memory(level: nil))
+    #expect(normal.g > normal.r)   // ミント
+    let warning = GemStyle.lineColor(for: .memory, style: GemStyle.memory(level: .elevated))
+    #expect(close(warning, GemRGB(Palette.gemWarning)))
+    let critical = GemStyle.lineColor(for: .memory, style: GemStyle.memory(level: .high))
+    #expect(close(critical, GemRGB(Palette.gemCritical)))
+}
+
+private func close(_ a: GemRGB, _ b: GemRGB) -> Bool { abs(a.r - b.r) + abs(a.g - b.g) + abs(a.b - b.b) < 1e-9 }

@@ -54,51 +54,39 @@ struct WingsView: View {
     }
 }
 
-/// 1 項目: 左に宝石、右にラベル（3 文字）と数値（2 行）。割合が高いほど宝石が強く光る。
-/// 宝石は飾り（読み上げない）。色だけに頼らず、数値の文字を常に添える。
+/// 1 項目: 宝石の下にラベル（3 文字）。数値は出さない（読み上げと詳細パネルにある）。割合が高いほど宝石が強く光る。
+/// 宝石は飾り（読み上げない）。取得できない・取得中は、宝石のくすみ・薄さで区別する。
 struct WingItemView: View {
     let reading: WingReading
     /// 指定すると、その時刻で止めて描く（確認用の描画）。
     var pinnedTime: Double?
 
     var body: some View {
-        HStack(spacing: Metrics.wingItemInnerSpacing) {
-            GemView(style: GemStyle.make(reading: reading), seed: seed, pinnedTime: pinnedTime)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(reading.metric.shortLabel + reading.pressureMarker)
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(Palette.wingSecondaryText)
-                    .lineLimit(1)
-                Text(displayText)
-                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(isMuted ? Palette.wingSecondaryText : Palette.wingText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(spacing: Metrics.wingItemInnerSpacing) {
+            gem
+            label
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(reading.accessibilityText)
         .help(reading.accessibilityText)
     }
 
+    private var gem: some View {
+        let style = GemStyle.make(reading: reading)
+        return GemView(style: style, seed: seed, line: GemStyle.lineColor(for: reading.metric, style: style),
+                       pinnedTime: pinnedTime)
+    }
+
+    private var label: some View {
+        Text(reading.metric.shortLabel + reading.pressureMarker)
+            .font(.system(size: Metrics.wingLabelSize, weight: .semibold))
+            .foregroundStyle(Palette.wingSecondaryText)
+            .lineLimit(1)
+            .fixedSize()
+    }
+
     /// 項目ごとに色相をずらす（隣り合う宝石が同じ色にならないように）。
     private var seed: Double {
         Double(WingMetric.allCases.firstIndex(of: reading.metric) ?? 0) / Double(WingMetric.allCases.count)
-    }
-
-    /// 数値の文字。電力が取れず稼働だけ分かる ANE は、稼働・待機の文字にする。
-    private var displayText: String {
-        switch reading.gauge {
-        case .activity(let isActive): isActive ? "稼働" : "待機"
-        case .value, .unavailable, .waiting: reading.valueText
-        }
-    }
-
-    private var isMuted: Bool {
-        switch reading.gauge {
-        case .unavailable, .waiting: true
-        case .value, .activity: false
-        }
     }
 }

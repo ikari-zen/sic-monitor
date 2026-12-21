@@ -21,6 +21,8 @@ struct GemStyle: Equatable, Sendable {
     var warmth: Double = 0
     /// 瞬きの速さ（周期/秒）。0 なら静止（タイマーを持たない）。動くときは固定値（割合で連続に変えると、位相が毎秒とぶ）。
     var twinkleHz: Double
+    /// 線の色の鮮やかさ（0〜1）。くすんだ・薄い宝石では下げ、負荷が高いほど鮮やかにする。
+    var lineSaturation: Double = 1
 
     var isAnimated: Bool { twinkleHz > 0 }
 
@@ -29,6 +31,10 @@ struct GemStyle: Equatable, Sendable {
     /// グリントが 1・2・3・4 個になる割合の下限。
     static let glintThresholds = [0.3, 0.5, 0.7, 0.9]
     static let minimumBrightness = 0.4
+    /// 線の鮮やかさ: 負荷 0 で minimumLineSaturation、1.0 で 1。取得中・取れないときはさらに落とす。
+    static let minimumLineSaturation = 0.55
+    static let waitingLineSaturation = 0.25
+    static let unavailableLineSaturation = 0.15
     static let waitingBrightness = 0.2
     static let unavailableBrightness = 0.3
     /// 動くときの瞬きの速さ（周期/秒）。割合に依らず固定。強さと数だけが割合で変わる。
@@ -38,9 +44,9 @@ struct GemStyle: Equatable, Sendable {
     static func make(fraction: Double?, state: State = .live) -> GemStyle {
         switch state {
         case .waiting:
-            return GemStyle(brightness: waitingBrightness, fire: 0, glintCount: 0, twinkleHz: 0)
+            return GemStyle(brightness: waitingBrightness, fire: 0, glintCount: 0, twinkleHz: 0, lineSaturation: waitingLineSaturation)
         case .unavailable:
-            return GemStyle(brightness: unavailableBrightness, fire: 0, glintCount: 0, twinkleHz: 0)
+            return GemStyle(brightness: unavailableBrightness, fire: 0, glintCount: 0, twinkleHz: 0, lineSaturation: unavailableLineSaturation)
         case .live:
             break
         }
@@ -48,7 +54,8 @@ struct GemStyle: Equatable, Sendable {
         let glints = glintThresholds.filter { f >= $0 }.count
         let hz = f >= animationThreshold ? animatedTwinkleHz : 0
         return GemStyle(brightness: minimumBrightness + (1 - minimumBrightness) * pow(f, 0.9),
-                        fire: pow(f, 1.1), glintCount: glints, twinkleHz: hz)
+                        fire: pow(f, 1.1), glintCount: glints, twinkleHz: hz,
+                        lineSaturation: minimumLineSaturation + (1 - minimumLineSaturation) * f)
     }
 
     /// メモリ用の入口。宝石はプレッシャーで光らせ、使用率では光らせない（普段は静止）。
@@ -102,6 +109,13 @@ struct GemStyle: Equatable, Sendable {
 
     /// 電力が取れず稼働だけ分かるときの割合。
     static let activeFraction = 0.5
+
+    /// 線の色（純関数）。リソースの色を基に、鮮やかさで彩度を落とす。メモリのプレッシャー（赤み）のときは琥珀・赤を優先する。
+    static func lineColor(for metric: WingMetric, style: GemStyle) -> GemRGB {
+        let base = GemRGB(Palette.gemLine(for: metric))
+        if style.warmth > 0 { return GemPainter.warmed(base, warmth: style.warmth, strength: 1) }
+        return base.desaturated(style.lineSaturation)
+    }
 
     private static func clamp01(_ v: Double) -> Double { v.isFinite ? min(max(v, 0), 1) : 0 }
 }
