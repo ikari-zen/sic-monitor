@@ -83,6 +83,7 @@ struct WingItemView: View {
             .foregroundStyle(Palette.wingSecondaryText)
             .lineLimit(1)
             .fixedSize()
+            .frame(height: Metrics.wingLabelHeight)
     }
 
     /// 項目ごとに色相をずらす（隣り合う宝石が同じ色にならないように）。

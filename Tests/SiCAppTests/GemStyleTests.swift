@@ -17,8 +17,8 @@ import Testing
     #expect(s.glintCount == 0)
     #expect(!s.isAnimated)
     #expect(s.fire > 0 && s.fire < 0.2)
-    #expect(GemStyle.make(fraction: 0.299).isAnimated == false)
-    #expect(GemStyle.make(fraction: GemStyle.animationThreshold).isAnimated)
+    #expect(GemStyle.make(fraction: 0.299).startsSpin == false)
+    #expect(GemStyle.make(fraction: GemStyle.animationThreshold).startsSpin)
 }
 
 @Test func gemGetsStrongerWithLoad() {

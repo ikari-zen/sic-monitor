@@ -73,17 +73,48 @@ enum GemGeometry {
 
     // MARK: - 回転と投影
 
-    /// 回転: 軸(y)のまわりに turns 周 → 仰角（x 軸）→ 傾き（z 軸、時計回り）。
-    static func rotate(_ p: Vec3, turns: Double) -> Vec3 {
-        let a = turns * 2 * .pi
-        let x1 = p.x * cos(a) + p.z * sin(a)
-        let z1 = -p.x * sin(a) + p.z * cos(a)
-        let e = elevationDegrees * .pi / 180
-        let y2 = p.y * cos(e) - z1 * sin(e)
-        let z2 = p.y * sin(e) + z1 * cos(e)
-        let t = tiltDegrees * .pi / 180
-        return Vec3(x1 * cos(t) + y2 * sin(t), -x1 * sin(t) + y2 * cos(t), z2)
+    // 仰角と傾きの sin / cos（定数として 1 回だけ計算する）。
+    private static let sinElevation = sin(elevationDegrees * .pi / 180)
+    private static let cosElevation = cos(elevationDegrees * .pi / 180)
+    private static let sinTilt = sin(tiltDegrees * .pi / 180)
+    private static let cosTilt = cos(tiltDegrees * .pi / 180)
+
+    /// 回転行列（行）。軸(y)のまわりに turns 周 → 仰角（x 軸）→ 傾き（z 軸、時計回り）を 1 つにまとめたもの。
+    /// turns ごとに 1 回だけ作り、頂点と法線に使う。
+    struct Rotation {
+        var rx: Vec3, ry: Vec3, rz: Vec3
+
+        init(turns: Double) {
+            let a = turns * 2 * .pi
+            let c = cos(a), s = sin(a)
+            let se = GemGeometry.sinElevation, ce = GemGeometry.cosElevation
+            let st = GemGeometry.sinTilt, ct = GemGeometry.cosTilt
+            rx = Vec3(ct * c + st * se * s, st * ce, ct * s - st * se * c)
+            ry = Vec3(-st * c + ct * se * s, ct * ce, -st * s - ct * se * c)
+            rz = Vec3(-ce * s, se, ce * c)
+        }
+
+        func apply(_ p: Vec3) -> Vec3 {
+            Vec3((rx * p).sum(), (ry * p).sum(), (rz * p).sum())
+        }
     }
+
+    static func rotate(_ p: Vec3, turns: Double) -> Vec3 { Rotation(turns: turns).apply(p) }
+
+    /// 面ごと・辺ごとの、その辺を共有する隣の面（凸なので必ず 1 つ）。外形（隣が見えない辺）の判定に使う。
+    /// 辺 n は、indices[n] から indices[n + 1]（最後は先頭へ）。
+    static let neighbors: [[Int]] = {
+        var owner: [Int: [Int]] = [:]
+        func key(_ a: Int, _ b: Int) -> Int { min(a, b) * 32 + max(a, b) }
+        for (fi, f) in faces.enumerated() {
+            for (n, a) in f.indices.enumerated() { owner[key(a, f.indices[(n + 1) % f.indices.count]), default: []].append(fi) }
+        }
+        return faces.enumerated().map { fi, f in
+            f.indices.enumerated().map { n, a in
+                owner[key(a, f.indices[(n + 1) % f.indices.count])]!.first { $0 != fi }!
+            }
+        }
+    }()
 
     struct ProjectedFace: Sendable {
         var index: Int
@@ -124,11 +155,12 @@ enum GemGeometry {
 
     /// カメラに見える面（回転量 turns のとき）。
     static func visibleFaces(turns: Double) -> [ProjectedFace] {
-        let rotated = vertices.map { rotate($0, turns: turns) }
+        let rotation = Rotation(turns: turns)
+        let rotated = vertices.map(rotation.apply)
         var out: [ProjectedFace] = []
         out.reserveCapacity(16)
         for (i, face) in faces.enumerated() {
-            let nrm = rotate(restNormals[i], turns: turns)
+            let nrm = rotation.apply(restNormals[i])
             guard nrm.z > cullEpsilon else { continue }
             let pts = face.indices.map { SIMD2(rotated[$0].x, rotated[$0].y) }
             let c = pts.reduce(SIMD2<Double>.zero, +) / Double(pts.count)
@@ -147,8 +179,9 @@ enum GemGeometry {
     static let unionBounds: (min: SIMD2<Double>, max: SIMD2<Double>) = {
         var lo = SIMD2<Double>(.infinity, .infinity), hi = SIMD2<Double>(-.infinity, -.infinity)
         for k in 0..<72 {
+            let rotation = Rotation(turns: Double(k) / 72)
             for v in vertices {
-                let r = rotate(v, turns: Double(k) / 72)
+                let r = rotation.apply(v)
                 lo = SIMD2(min(lo.x, r.x), min(lo.y, r.y))
                 hi = SIMD2(max(hi.x, r.x), max(hi.y, r.y))
             }
@@ -174,24 +207,97 @@ enum GemGeometry {
     private static func normalize(_ v: Vec3) -> Vec3 { v / dot(v, v).squareRoot() }
 }
 
-/// 回転角の積分（純関数）。割合が変わって角速度が変わっても、角度は連続（跳ばない）。
+/// 回転の状態機械（純関数）。止まっている → 回る → 静止姿勢まで減速して止まる、を連続に行き来する。
+/// 回り始めは滑らかに加速し、止まるときは次の静止姿勢（restTurns + k/8 周。8 回対称）で止まる。角度は跳ばない。
 struct GemSpinState: Equatable, Sendable {
-    /// 動き始めからの回転量（周）。0〜1 で巻く。
+    enum Phase: Equatable, Sendable { case idle, spinning, settling }
+
+    /// 静止姿勢からの回転量（周、巻かない。止まったら 0 に戻る）。
     var turns = 0.0
     /// 動き始めからの経過秒（きらめきの粒子用）。
     var elapsed = 0.0
+    /// 今の角速度（周/秒）。
+    var rate = 0.0
+    var phase: Phase = .idle
+    /// 減速中: 止まる位置（turns）、始めの距離、減速の係数。
+    private var settleTarget = 0.0
+    private var settleDistance = 1.0
+    private var settleCoefficient = 1.0
 
     /// 1 コマの長さの上限。画面が止まっていた後などに、角度が大きく進まないように。
     static let maximumStep = 0.25
+    /// 加速の上限（周/秒²）。回り始めは 0 から滑らかに上がる。
+    static let acceleration = 0.5
+    /// 減速の最後の最低速度（周/秒）。これがあるので、有限の時間で静止姿勢に着く。
+    static let settleCreepRate = 0.06
+    /// 静止姿勢の間隔（8 回対称）。
+    static let restSpacing = 1.0 / Double(GemGeometry.sides)
+    /// 止まるまでの目安の上限（秒）。
+    static let settleSeconds = 1.5
 
-    func advanced(rate: Double, dt: Double) -> GemSpinState {
-        let step = dt.isFinite ? min(max(dt, 0), Self.maximumStep) : 0
-        let r = rate.isFinite ? max(rate, 0) : 0
-        var next = turns + r * step
-        next -= next.rounded(.down)
-        return GemSpinState(turns: next, elapsed: elapsed + step)
+    /// 描くときの回転量。
+    var drawTurns: Double { GemGeometry.restTurns + turns }
+    var isIdle: Bool { phase == .idle }
+    /// 減速中の、残りの割合（1 → 0）。グリントを連続に減らすのに使う。spinning は 1、idle は 0。
+    var intensity: Double {
+        switch phase {
+        case .idle: 0
+        case .spinning: 1
+        case .settling: min(max((settleTarget - turns) / settleDistance, 0), 1)
+        }
     }
 
-    /// 描くときの回転量（静止の姿勢から）。
-    var drawTurns: Double { GemGeometry.restTurns + turns }
+    /// wantsSpin: 回っていてよい（止まる閾値以上）。mayStart: 止まっているときに回り始めてよい（開始の閾値以上）。
+    /// targetRate: 目標の角速度。
+    func advanced(wantsSpin: Bool, mayStart: Bool, targetRate: Double, dt: Double) -> GemSpinState {
+        var s = self
+        let step = dt.isFinite ? min(max(dt, 0), Self.maximumStep) : 0
+        let target = targetRate.isFinite ? max(targetRate, 0) : 0
+        if s.phase == .idle {
+            guard wantsSpin, mayStart, target > 0 else { return s }
+            s.phase = .spinning
+        }
+        if s.phase == .settling, wantsSpin, mayStart, target > 0 { s.phase = .spinning }   // 戻った: 今の速度から再加速
+        switch s.phase {
+        case .idle:
+            break
+        case .spinning:
+            if !wantsSpin || target == 0 {
+                s.beginSettling()
+                s.settle(step)
+            } else {
+                let delta = target - s.rate
+                s.rate += min(max(delta, -Self.acceleration * step), Self.acceleration * step)
+                s.turns += s.rate * step
+                s.elapsed += step
+            }
+        case .settling:
+            s.settle(step)
+        }
+        return s
+    }
+
+    private mutating func beginSettling() {
+        var next = (turns / Self.restSpacing - 1e-9).rounded(.up) * Self.restSpacing
+        if next - turns < 1e-3 { next += Self.restSpacing }
+        settleTarget = next
+        settleDistance = next - turns
+        // 速度 = 係数 × 残り + 最低速度。始めの速度が今の速度に合うようにする。
+        settleCoefficient = max(rate - Self.settleCreepRate, 0.05) / settleDistance
+        phase = .settling
+    }
+
+    /// 残りの距離は、指数で縮む（閉じた式なので、コマの長さに依らない）。着いたら静止（turns 0）に戻る。
+    private mutating func settle(_ step: Double) {
+        let c = Self.settleCreepRate / settleCoefficient
+        let remaining = settleTarget - turns
+        let next = (remaining + c) * exp(-settleCoefficient * step) - c
+        elapsed += step
+        if next <= 0 {
+            self = GemSpinState()
+        } else {
+            turns = settleTarget - next
+            rate = settleCoefficient * next + Self.settleCreepRate
+        }
+    }
 }

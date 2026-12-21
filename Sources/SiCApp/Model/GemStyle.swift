@@ -26,12 +26,20 @@ struct GemStyle: Equatable, Sendable {
     /// 線の色の鮮やかさ（0〜1）。くすんだ・薄い宝石では下げ、負荷が高いほど鮮やかにする。
     var lineSaturation: Double = 1
 
-    var isAnimated: Bool { spinRate > 0 }
+    /// この宝石の割合（0〜1。回り始める・止まる判定に使う）。値のない状態は 0。
+    var loadFraction: Double = 0
 
-    /// この割合以上で、瞬きとファイアの回転を始める。未満は完全に静止。
+    /// 回っていてよい（止まる閾値以上）。回り始めるかは `startsSpin`。
+    var isAnimated: Bool { spinRate > 0 }
+    /// 止まっている宝石が回り始める（履歴: 始めるのは 0.30 以上、止めるのは 0.25 未満）。
+    var startsSpin: Bool { isAnimated && loadFraction >= Self.animationThreshold }
+
+    /// この割合以上で、回り始める。
     static let animationThreshold = 0.3
-    /// グリントが 1・2・3・4 個になる割合の下限。
-    static let glintThresholds = [0.3, 0.5, 0.7, 0.9]
+    /// この割合未満で、止まる（0.25〜0.30 は、回っていれば回り続け、止まっていれば止まったまま）。
+    static let stopThreshold = 0.25
+    /// グリントが 1・2・3・4 個になる割合の下限（回っている間は常に 1 個以上）。
+    static let glintThresholds = [0.25, 0.5, 0.7, 0.9]
     static let minimumBrightness = 0.4
     /// 線の鮮やかさ: 負荷 0 で minimumLineSaturation、1.0 で 1。取得中・取れないときはさらに落とす。
     static let minimumLineSaturation = 0.55
@@ -39,10 +47,13 @@ struct GemStyle: Equatable, Sendable {
     static let unavailableLineSaturation = 0.15
     static let waitingBrightness = 0.2
     static let unavailableBrightness = 0.3
-    /// 回転の速さ: 閾値で 8 秒に 1 周、1.0 で 2 秒に 1 周（割合に比例して滑らかに増える）。
+    /// 回転の速さ: 閾値で 8 秒に 1 周、1.0 で 3.5 秒に 1 周（割合に比例して滑らかに増える）。
+    /// 最高速でも 10fps で 1 コマ約 10° に収める（閃きの幅より小さい）。
     static let slowestSpinRate = 1.0 / 8
-    static let fastestSpinRate = 1.0 / 2
+    static let fastestSpinRate = 1.0 / 3.5
+    /// 止まる閾値未満は 0。
     static func spinRate(forFraction f: Double) -> Double {
+        guard f >= stopThreshold else { return 0 }
         let t = min(max((f - animationThreshold) / (1 - animationThreshold), 0), 1)
         return slowestSpinRate + (fastestSpinRate - slowestSpinRate) * t
     }
@@ -61,11 +72,11 @@ struct GemStyle: Equatable, Sendable {
         }
         let f = clamp01(fraction ?? 0)
         let glints = glintThresholds.filter { f >= $0 }.count
-        let animated = f >= animationThreshold
+        let animated = f >= stopThreshold
         return GemStyle(brightness: minimumBrightness + (1 - minimumBrightness) * pow(f, 0.9),
                         fire: pow(f, 1.1), glintCount: glints, spinRate: animated ? spinRate(forFraction: f) : 0,
                         twinkleHz: animated ? animatedTwinkleHz : 0,
-                        lineSaturation: minimumLineSaturation + (1 - minimumLineSaturation) * f)
+                        lineSaturation: minimumLineSaturation + (1 - minimumLineSaturation) * f, loadFraction: f)
     }
 
     /// メモリ用の入口。宝石はプレッシャーで光らせ、使用率では光らせない（普段は静止）。

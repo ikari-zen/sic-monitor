@@ -8,29 +8,46 @@ struct GemPose: Equatable {
     var time: Double
 }
 
-/// 回転の状態を持つ入れ物（描画のたびに積分する）。ビューの状態として持つ。
+/// 回転の状態を持つ入れ物（描画のたびに進める）。ビューの状態として 1 度だけ作る。
 @MainActor
 final class GemSpinner {
     private(set) var state = GemSpinState()
     private var last: Date?
+    /// 回っている間の、最後のグリントの数（減速中は、これを連続に減らす）。
+    private var heldGlints = 0
 
-    /// date までの経過で、回転量を進める。rate は今の角速度（周/秒）。
-    func step(to date: Date, rate: Double) -> GemSpinState {
+    /// date までの経過で、状態を進める。
+    func step(to date: Date, style: GemStyle) -> GemSpinState {
         let dt = last.map { date.timeIntervalSince($0) } ?? 0
         last = date
-        state = state.advanced(rate: rate, dt: dt)
+        if state.phase != .settling { heldGlints = style.glintCount }
+        state = state.advanced(wantsSpin: style.isAnimated, mayStart: style.startsSpin, targetRate: style.spinRate, dt: dt)
+        if state.isIdle { last = nil }
         return state
     }
 
-    /// 止まった（静止に戻る）。次に動くときは、静止の姿勢から始める。
+    /// 減速中は、グリントの数を連続に減らした描画用の見た目にする。
+    func displayStyle(_ style: GemStyle, state: GemSpinState) -> GemStyle {
+        guard state.phase == .settling else { return style }
+        var s = style
+        s.glintCount = Int((Double(heldGlints) * state.intensity).rounded(.up))
+        s.twinkleHz = GemStyle.animatedTwinkleHz
+        return s
+    }
+
+    var isIdle: Bool { state.isIdle }
+
+    /// ビューが消えた。次に動くときは、静止の姿勢から始める。
     func reset() {
         state = GemSpinState()
         last = nil
+        heldGlints = 0
     }
 }
 
 /// ブリリアントカットの宝石を、傾いた軸のまわりで回転させる擬似 3D で Canvas に描く。
-/// `style.isAnimated` のときだけ TimelineView で回す。それ以外は、傾いた静止の姿勢で、タイマーを持たない。
+/// 回転は `style.startsSpin` で始まり、止まるときは静止の姿勢まで減速してから TimelineView を外す。
+/// 止まっている間（と Reduce Motion）は、傾いた静止の姿勢で、タイマーを持たない。
 struct GemView: View {
     let style: GemStyle
     /// 項目ごとに色相をずらす（0〜1）。隣り合う宝石が同じ色にならないように。
@@ -40,7 +57,10 @@ struct GemView: View {
     /// 指定すると、その姿勢で止めて描く（確認用の描画）。
     var pinned: GemPose?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var spinner = GemSpinner()
+    /// 状態は 1 度だけ作る（`@State` の初期値の式は body のたびに評価されうるので、onAppear で作る）。
+    @State private var spinner: GemSpinner?
+    /// 減速が終わったとき、ビューの再評価を起こして TimelineView を外すための合図。
+    @State private var settledCount = 0
 
     /// コマ間隔（10 fps）。
     static let frameInterval: TimeInterval = 1.0 / 10
@@ -49,25 +69,33 @@ struct GemView: View {
         content
             .frame(width: Metrics.wingGemCanvas.width, height: Metrics.wingGemCanvas.height)
             .accessibilityHidden(true)
+            .onAppear { if spinner == nil { spinner = GemSpinner() } }
+            .onDisappear { spinner?.reset() }
     }
 
     @ViewBuilder private var content: some View {
         if let pinned {
-            canvas(turns: pinned.turns, time: pinned.time)
-        } else if style.isAnimated && !reduceMotion {
+            canvas(style: style, turns: pinned.turns, time: pinned.time)
+        } else if !reduceMotion, let spinner, style.startsSpin || !spinner.isIdle {
             TimelineView(.animation(minimumInterval: Self.frameInterval)) { context in
-                let state = spinner.step(to: context.date, rate: style.spinRate)
-                canvas(turns: state.drawTurns, time: state.elapsed)
+                let state = spinner.step(to: context.date, style: style)
+                let _ = notifyIfSettled(state)
+                canvas(style: spinner.displayStyle(style, state: state), turns: state.drawTurns, time: state.elapsed)
             }
-            .onDisappear { spinner.reset() }
         } else {
-            canvas(turns: GemGeometry.restTurns, time: nil)
+            canvas(style: style, turns: GemGeometry.restTurns, time: nil)
         }
     }
 
+    /// 静止に戻ったら、body を再評価させる（view update の外で状態を変える）。
+    private func notifyIfSettled(_ state: GemSpinState) {
+        guard state.isIdle else { return }
+        Task { @MainActor in settledCount += 1 }
+    }
+
     /// time が nil なら静止（粒子は出さず、グリントは固定の強さ）。
-    private func canvas(turns: Double, time: Double?) -> some View {
-        let style = style, seed = seed, line = line
+    private func canvas(style: GemStyle, turns: Double, time: Double?) -> some View {
+        let seed = seed, line = line
         return Canvas { context, size in
             GemPainter.draw(in: &context, size: size, style: style, seed: seed, line: line, turns: turns, time: time)
         }
@@ -182,28 +210,25 @@ enum GemPainter {
         }
 
         // 面。
-        var edgeCount: [Int: Int] = [:]
+        var visible = [Bool](repeating: false, count: GemGeometry.faces.count)
         for face in faces {
+            visible[face.index] = true
             var path = Path()
             path.addLines(face.points.map(pt))
             path.closeSubpath()
             context.fill(path, with: .color(faceColor(face, style: style, seed: seed).color))
-            for (a, b) in zip(face.vertexIDs, face.vertexIDs.dropFirst() + [face.vertexIDs[0]]) {
-                edgeCount[min(a, b) * 32 + max(a, b), default: 0] += 1
-            }
         }
 
-        // 稜線（面の境目）と外形（1 つの面にしか属さない辺）を、線の色で。
+        // 稜線（面の境目）と外形（隣の面が見えない辺）を、線の色で。事前に作った隣の面の対応表を使う。
         let bright = style.brightness
         var inner = Path(), outer = Path()
         for face in faces {
-            let ids = face.vertexIDs
-            for (n, a) in ids.enumerated() {
-                let b = ids[(n + 1) % ids.count]
-                let key = min(a, b) * 32 + max(a, b)
-                let p0 = pt(face.points[n]), p1 = pt(face.points[(n + 1) % ids.count])
-                if edgeCount[key] == 1 { outer.move(to: p0); outer.addLine(to: p1) }
-                else if a < b { inner.move(to: p0); inner.addLine(to: p1) }
+            let adjacent = GemGeometry.neighbors[face.index]
+            for n in 0..<face.points.count {
+                let neighbor = adjacent[n]
+                let p0 = pt(face.points[n]), p1 = pt(face.points[(n + 1) % face.points.count])
+                if !visible[neighbor] { outer.move(to: p0); outer.addLine(to: p1) }
+                else if face.index < neighbor { inner.move(to: p0); inner.addLine(to: p1) }
             }
         }
         context.stroke(inner, with: .color(line.color.opacity(0.35 + 0.5 * bright)), lineWidth: 0.5)
@@ -212,7 +237,7 @@ enum GemPainter {
 
         // きらめき: 光を拾っている面（鏡面反射が強い順）に、星形のグリント。強いものはバースト（斜めの星）も重ねる。
         let glintColor = GemRGB(0xFFFFFF).mixed(with: line, glintTint).color
-        let lit = faces.sorted { $0.specular > $1.specular }.prefix(style.glintCount)
+        let lit = brightest(faces, count: style.glintCount)
         for face in lit {
             let strength: Double
             if time != nil {
@@ -233,10 +258,28 @@ enum GemPainter {
         if let time {
             for p in particles.prefix(style.glintCount) {
                 let s = twinkle(time: time, hz: style.twinkleHz, phase: p.phase)
-                let at = pt(p.at)
+                let at = particleCenter(pt(p.at), in: size)
                 drawStar(in: &context, at: at, radius: 1.2 + 1.2 * s, rotation: 0, alpha: s * 0.9, color: glintColor)
             }
         }
+    }
+
+    /// 鏡面反射が強い順に、先頭から count 面（count は最大 4。全体を並べ替えない）。
+    static func brightest(_ faces: [GemGeometry.ProjectedFace], count: Int) -> [GemGeometry.ProjectedFace] {
+        var top: [GemGeometry.ProjectedFace] = []
+        for face in faces {
+            if let at = top.firstIndex(where: { face.specular > $0.specular }) { top.insert(face, at: at) }
+            else if top.count < count { top.append(face) }
+            if top.count > count { top.removeLast() }
+        }
+        return top
+    }
+
+    /// 粒子の星が枠で切れないよう、中心を枠の内側に寄せる。
+    static let particleMargin = 3.0
+    static func particleCenter(_ p: CGPoint, in size: CGSize) -> CGPoint {
+        CGPoint(x: min(max(p.x, particleMargin), size.width - particleMargin),
+                y: min(max(p.y, particleMargin), size.height - particleMargin))
     }
 
     /// 瞬きの強さ（0.2〜1）。time は動き始めからの経過秒。hz が固定なら、割合が動いても連続。

@@ -76,6 +76,8 @@ enum Metrics {
     static let wingGemCanvas = CGSize(width: 26, height: 19)
     static let wingItemInnerSpacing: CGFloat = 0
     static let wingLabelSize: CGFloat = 7
+    /// ラベルの行の高さ。宝石の枠と合わせて、項目の高さ（32pt 以内、上下 2pt 以上の余白）を決める。
+    static let wingLabelHeight: CGFloat = 9
     /// 常駐ビューの外側の角丸。
     static let wingCornerRadius: CGFloat = 8
     /// 設定ウィンドウの幅。
