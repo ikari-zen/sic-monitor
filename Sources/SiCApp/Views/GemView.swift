@@ -14,8 +14,8 @@ struct GemView: View {
     /// 動き始めた時刻。経過秒を 0 から数えるため（絶対時刻だと桁が大きく、動き始めの色相も定まらない）。
     @State private var animationStart: Date?
 
-    /// 瞬きのコマ間隔（12 fps）。
-    static let frameInterval: TimeInterval = 1.0 / 12
+    /// 瞬きのコマ間隔（10 fps）。
+    static let frameInterval: TimeInterval = 1.0 / 10
 
     var body: some View {
         content
