@@ -58,8 +58,8 @@ struct WingsView: View {
 /// 宝石は飾り（読み上げない）。取得できない・取得中は、宝石のくすみ・薄さで区別する。
 struct WingItemView: View {
     let reading: WingReading
-    /// 指定すると、その時刻で止めて描く（確認用の描画）。
-    var pinnedTime: Double?
+    /// 指定すると、その姿勢で止めて描く（確認用の描画）。
+    var pinned: GemPose?
 
     var body: some View {
         VStack(spacing: Metrics.wingItemInnerSpacing) {
@@ -74,7 +74,7 @@ struct WingItemView: View {
     private var gem: some View {
         let style = GemStyle.make(reading: reading)
         return GemView(style: style, seed: seed, line: GemStyle.lineColor(for: reading.metric, style: style),
-                       pinnedTime: pinnedTime)
+                       pinned: pinned)
     }
 
     private var label: some View {

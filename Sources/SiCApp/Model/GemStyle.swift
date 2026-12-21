@@ -19,12 +19,14 @@ struct GemStyle: Equatable, Sendable {
     var glintCount: Int
     /// 赤み（0〜1）。0 は虹色のまま。メモリプレッシャーのときだけ: 0.5 は琥珀（警告）、1 は赤（危険）。
     var warmth: Double = 0
-    /// 瞬きの速さ（周期/秒）。0 なら静止（タイマーを持たない）。動くときは固定値（割合で連続に変えると、位相が毎秒とぶ）。
+    /// 回転の速さ（周/秒）。0 なら静止（タイマーを持たない）。
+    var spinRate: Double
+    /// 粒子の瞬きの速さ（周期/秒）。動くときは固定値。
     var twinkleHz: Double
     /// 線の色の鮮やかさ（0〜1）。くすんだ・薄い宝石では下げ、負荷が高いほど鮮やかにする。
     var lineSaturation: Double = 1
 
-    var isAnimated: Bool { twinkleHz > 0 }
+    var isAnimated: Bool { spinRate > 0 }
 
     /// この割合以上で、瞬きとファイアの回転を始める。未満は完全に静止。
     static let animationThreshold = 0.3
@@ -37,6 +39,13 @@ struct GemStyle: Equatable, Sendable {
     static let unavailableLineSaturation = 0.15
     static let waitingBrightness = 0.2
     static let unavailableBrightness = 0.3
+    /// 回転の速さ: 閾値で 8 秒に 1 周、1.0 で 2 秒に 1 周（割合に比例して滑らかに増える）。
+    static let slowestSpinRate = 1.0 / 8
+    static let fastestSpinRate = 1.0 / 2
+    static func spinRate(forFraction f: Double) -> Double {
+        let t = min(max((f - animationThreshold) / (1 - animationThreshold), 0), 1)
+        return slowestSpinRate + (fastestSpinRate - slowestSpinRate) * t
+    }
     /// 動くときの瞬きの速さ（周期/秒）。割合に依らず固定。強さと数だけが割合で変わる。
     static let animatedTwinkleHz = 1.6
 
@@ -44,17 +53,18 @@ struct GemStyle: Equatable, Sendable {
     static func make(fraction: Double?, state: State = .live) -> GemStyle {
         switch state {
         case .waiting:
-            return GemStyle(brightness: waitingBrightness, fire: 0, glintCount: 0, twinkleHz: 0, lineSaturation: waitingLineSaturation)
+            return GemStyle(brightness: waitingBrightness, fire: 0, glintCount: 0, spinRate: 0, twinkleHz: 0, lineSaturation: waitingLineSaturation)
         case .unavailable:
-            return GemStyle(brightness: unavailableBrightness, fire: 0, glintCount: 0, twinkleHz: 0, lineSaturation: unavailableLineSaturation)
+            return GemStyle(brightness: unavailableBrightness, fire: 0, glintCount: 0, spinRate: 0, twinkleHz: 0, lineSaturation: unavailableLineSaturation)
         case .live:
             break
         }
         let f = clamp01(fraction ?? 0)
         let glints = glintThresholds.filter { f >= $0 }.count
-        let hz = f >= animationThreshold ? animatedTwinkleHz : 0
+        let animated = f >= animationThreshold
         return GemStyle(brightness: minimumBrightness + (1 - minimumBrightness) * pow(f, 0.9),
-                        fire: pow(f, 1.1), glintCount: glints, twinkleHz: hz,
+                        fire: pow(f, 1.1), glintCount: glints, spinRate: animated ? spinRate(forFraction: f) : 0,
+                        twinkleHz: animated ? animatedTwinkleHz : 0,
                         lineSaturation: minimumLineSaturation + (1 - minimumLineSaturation) * f)
     }
 
