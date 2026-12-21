@@ -112,17 +112,6 @@ private let t0 = Date(timeIntervalSince1970: 0)
     #expect(MetricFormat.compactWatts(12.4) == "12W")
 }
 
-@Test func sparklineBreaksAtGapsAndRightAligns() {
-    let rect = CGRect(x: 0, y: 0, width: 29, height: 10)
-    // 30 点の枠に 3 点だけ: 右端の 3 点（x = 27, 28, 29）に置く。真ん中が欠けると 2 本の短い線になる。
-    let path = SparklineShape(values: [0, nil, 1], capacity: 30, closed: false).path(in: rect)
-    #expect(path.boundingRect.minX == 26.5)
-    #expect(path.boundingRect.maxX == 29.5)
-    #expect(SparklineShape(values: [], capacity: 30, closed: false).path(in: rect).isEmpty)
-    // 塗りは 2 点以上の連なりだけ。
-    #expect(SparklineShape(values: [0.5], capacity: 30, closed: true).path(in: rect).isEmpty)
-}
-
 @Test func memoryAndSwapReadings() {
     let m = MemoryMetrics(totalBytes: 16_000_000_000, usedBytes: 8_000_000_000, appBytes: 4_000_000_000,
                           wiredBytes: 2_000_000_000, compressedBytes: 2_000_000_000,
@@ -140,4 +129,11 @@ private let t0 = Date(timeIntervalSince1970: 0)
     // 取れないとき
     let missing = SystemSnapshot(timestamp: Date(), errors: ["memory": "x"])
     #expect(WingReading.make(.memory, latest: missing, samples: []).gauge == .unavailable)
+}
+
+@Test func defaultSelectionIsCPUGPUANEMemorySplitTwoAndTwo() {
+    #expect(WingMetric.defaultSelection == [.cpu, .gpu, .ane, .memory])
+    let wide: CGFloat = 663.5
+    #expect(WingLayout.make(selection: WingMetric.defaultSelection, availableLeft: wide, availableRight: wide)
+            == WingLayout(left: [.cpu, .gpu], right: [.ane, .memory]))
 }

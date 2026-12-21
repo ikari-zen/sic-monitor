@@ -2,8 +2,8 @@
 enum WingMetric: String, CaseIterable, Codable, Sendable, Identifiable {
     case cpu, gpu, ane, memory, swap, disk, network
 
-    /// 既定は CPU と ANE だけ。
-    static let defaultSelection: [WingMetric] = [.cpu, .ane]
+    /// 既定は CPU・GPU・ANE・メモリ（左に CPU・GPU、右に ANE・メモリ）。
+    static let defaultSelection: [WingMetric] = [.cpu, .gpu, .ane, .memory]
 
     var id: String { rawValue }
 

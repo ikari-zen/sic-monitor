@@ -1,0 +1,108 @@
+import Foundation
+import SiCCore
+import Testing
+@testable import SiCApp
+
+@Test func gemIsDullAndStillAtZero() {
+    let s = GemStyle.make(fraction: 0)
+    #expect(s.brightness == GemStyle.minimumBrightness)
+    #expect(s.fire == 0)
+    #expect(s.glintCount == 0)
+    #expect(s.twinkleHz == 0)
+    #expect(!s.isAnimated)
+}
+
+@Test func lowLoadStaysStaticBelowThreshold() {
+    let s = GemStyle.make(fraction: 0.15)
+    #expect(s.glintCount == 0)
+    #expect(!s.isAnimated)
+    #expect(s.fire > 0 && s.fire < 0.2)
+    #expect(GemStyle.make(fraction: 0.299).isAnimated == false)
+    #expect(GemStyle.make(fraction: GemStyle.animationThreshold).isAnimated)
+}
+
+@Test func gemGetsStrongerWithLoad() {
+    let fractions = [0.0, 0.15, 0.4, 0.7, 0.95, 1.0]
+    let styles = fractions.map { GemStyle.make(fraction: $0) }
+    for (a, b) in zip(styles, styles.dropFirst()) {
+        #expect(a.brightness <= b.brightness)
+        #expect(a.fire <= b.fire)
+        #expect(a.glintCount <= b.glintCount)
+        #expect(a.twinkleHz <= b.twinkleHz)
+    }
+    #expect(styles.map(\.glintCount) == [0, 0, 1, 3, 4, 4])
+    let full = styles.last!
+    #expect(full.brightness == 1)
+    #expect(full.fire == 1)
+    #expect(full.twinkleHz == GemStyle.maximumTwinkleHz)
+    #expect(styles[2].twinkleHz > 0 && styles[2].twinkleHz < full.twinkleHz)
+}
+
+@Test func gemClampsOutOfRangeAndNaN() {
+    #expect(GemStyle.make(fraction: .nan) == GemStyle.make(fraction: 0))
+    #expect(GemStyle.make(fraction: nil) == GemStyle.make(fraction: 0))
+    #expect(GemStyle.make(fraction: -3) == GemStyle.make(fraction: 0))
+    #expect(GemStyle.make(fraction: 7) == GemStyle.make(fraction: 1))
+    #expect(GemStyle.make(fraction: .infinity) == GemStyle.make(fraction: 0))
+}
+
+@Test func waitingAndUnavailableAreQuietAndIgnoreFraction() {
+    let waiting = GemStyle.make(fraction: 1, state: .waiting)
+    let missing = GemStyle.make(fraction: 1, state: .unavailable)
+    for s in [waiting, missing] {
+        #expect(s.fire == 0)
+        #expect(s.glintCount == 0)
+        #expect(!s.isAnimated)
+    }
+    #expect(waiting.brightness < missing.brightness)
+    #expect(missing.brightness < GemStyle.make(fraction: 0).brightness)
+}
+
+@Test func gemStyleFromGauge() {
+    #expect(GemStyle.make(gauge: .value(0.7)) == GemStyle.make(fraction: 0.7))
+    #expect(GemStyle.make(gauge: .activity(isActive: true)) == GemStyle.make(fraction: GemStyle.activeFraction))
+    #expect(GemStyle.make(gauge: .activity(isActive: true)).isAnimated)
+    #expect(GemStyle.make(gauge: .activity(isActive: false)) == GemStyle.make(fraction: 0))
+    #expect(GemStyle.make(gauge: .unavailable) == GemStyle.make(fraction: nil, state: .unavailable))
+    #expect(GemStyle.make(gauge: .waiting) == GemStyle.make(fraction: nil, state: .waiting))
+}
+
+@Test func gemStyleFollowsReadingsOfEveryMetric() {
+    // どの項目でも、WingReading のゲージから同じ対応で宝石が決まる（ディスク・ネットワークは対数目盛りの割合）。
+    let s = SystemSnapshot(timestamp: Date(timeIntervalSince1970: 0),
+                           network: NetworkMetrics(rxBytesPerSec: 1_000_000, txBytesPerSec: 0, interfaces: []))
+    let r = WingReading.make(.network, latest: s, samples: [])
+    #expect(GemStyle.make(gauge: r.gauge) == GemStyle.make(fraction: 0.5))
+    #expect(GemStyle.make(gauge: WingReading.make(.cpu, latest: nil, samples: []).gauge).glintCount == 0)
+}
+
+@Test func gemFireWheelWrapsAround() {
+    #expect(GemPainter.fireColor(0) == GemRGB(Palette.gemFire[0]))
+    #expect(GemPainter.fireColor(Double(Palette.gemFire.count)) == GemPainter.fireColor(0))
+    #expect(GemPainter.fireColor(-1) == GemPainter.fireColor(Double(Palette.gemFire.count) - 1))
+    #expect(GemPainter.fireColor(2) == GemRGB(Palette.gemFire[2]))
+}
+
+@Test func sevenItemsFitInTheNotchWings() {
+    // 実機の片側 663.5pt に 4 項目、7 項目全部でも左 4・右 3 が収まる。
+    #expect(WingLayout.width(forItemCount: 4) < 663.5)
+    #expect(WingLayout.capacity(forAvailableWidth: 663.5) >= 4)
+    #expect(WingLayout.make(selection: WingMetric.allCases, availableLeft: 663.5, availableRight: 663.5)
+            == WingLayout(left: [.cpu, .gpu, .ane, .memory], right: [.swap, .disk, .network]))
+    // 宝石の枠は項目の幅と高さ 32pt に収まる。
+    #expect(Metrics.wingGemCanvas.width < WingLayout.itemWidth)
+    #expect(Metrics.wingGemCanvas.height <= 32)
+}
+
+@Test func demoLoadArgumentParsing() {
+    #expect(DemoLoad.fraction(from: ["app"]) == nil)
+    #expect(DemoLoad.fraction(from: ["app", "--demo-load=1.0"]) == 1.0)
+    #expect(DemoLoad.fraction(from: ["--demo-load=0"]) == 0)
+    #expect(DemoLoad.fraction(from: ["--demo-load=2"]) == nil)
+    #expect(DemoLoad.fraction(from: ["--demo-load=abc"]) == nil)
+    #expect(DemoLoad.fraction(from: ["--demo-load=nan"]) == nil)
+    let r = WingReading.make(.cpu, latest: nil, samples: []).demo(0.5)
+    #expect(r.gauge == .value(0.5) && r.valueText == "50")
+    let disk = WingReading.make(.disk, latest: nil, samples: [])
+    #expect(disk.demo(0.5) == disk)
+}

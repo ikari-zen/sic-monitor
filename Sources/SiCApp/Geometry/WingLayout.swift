@@ -5,7 +5,7 @@ import CoreGraphics
 /// 選ばれた項目を宣言の順に並べ、前半を左、後半を右に置く（奇数なら左が 1 つ多い）。
 /// 片側の幅は項目数から決め、その側の auxiliary 領域の幅に収まらない項目は落とす。
 struct WingLayout: Equatable, Sendable {
-    /// 1 項目の幅（リングゲージ + ラベルと波形）。
+    /// 1 項目の幅（宝石 + ラベルと数値）。
     static let itemWidth: CGFloat = 60
     /// 項目どうしのすき間。
     static let itemSpacing: CGFloat = 8

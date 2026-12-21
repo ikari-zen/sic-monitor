@@ -1,7 +1,7 @@
 import SiCCore
 import SwiftUI
 
-/// ノッチの左右に出す常駐ビュー。設定で選んだ項目を、リングゲージ・ラベル・直近の波形で並べる。
+/// ノッチの左右に出す常駐ビュー。設定で選んだ項目を、小さな宝石と数値で並べる。
 /// ノッチ本体の領域には何も描かない。地は常に黒なので、色はダークの外観で解決する。
 struct WingsView: View {
     let model: MetricsModel
@@ -29,6 +29,11 @@ struct WingsView: View {
         .environment(\.colorScheme, .dark)
     }
 
+    private func reading(_ metric: WingMetric, latest: SystemSnapshot?, samples: [HistorySample]) -> WingReading {
+        let r = WingReading.make(metric, latest: latest, samples: samples)
+        return DemoLoad.current.map(r.demo) ?? r
+    }
+
     /// 外側の下の角だけ丸めた黒い地。ノッチ側は角を付けず、ノッチとつながって見えるようにする。
     private func wing(edge: HorizontalEdge, metrics: [WingMetric], latest: SystemSnapshot?,
                       samples: [HistorySample]) -> some View {
@@ -39,7 +44,7 @@ struct WingsView: View {
                                            topTrailingRadius: 0)
         return HStack(spacing: WingLayout.itemSpacing) {
             ForEach(metrics) { metric in
-                WingItemView(reading: WingReading.make(metric, latest: latest, samples: samples))
+                WingItemView(reading: reading(metric, latest: latest, samples: samples))
                     .frame(width: WingLayout.itemWidth)
             }
         }
@@ -51,140 +56,51 @@ struct WingsView: View {
     }
 }
 
-/// 1 項目: 左にリングゲージ（中に小さな数値）、右にラベルと直近 30 秒の波形。
+/// 1 項目: 左に宝石、右にラベル（3 文字）と数値（2 行）。割合が高いほど宝石が強く光る。
+/// 宝石は飾り（読み上げない）。色だけに頼らず、数値の文字を常に添える。
 struct WingItemView: View, Equatable {
     let reading: WingReading
+    /// 指定すると、その時刻で止めて描く（確認用の描画）。
+    var pinnedTime: Double?
 
     var body: some View {
         HStack(spacing: Metrics.wingItemInnerSpacing) {
-            RingGauge(gauge: reading.gauge, color: color, text: reading.valueText)
-                .frame(width: Metrics.wingRingDiameter, height: Metrics.wingRingDiameter)
-            VStack(alignment: .leading, spacing: 2) {
+            GemView(style: GemStyle.make(gauge: reading.gauge), seed: seed, pinnedTime: pinnedTime)
+            VStack(alignment: .leading, spacing: 1) {
                 Text(reading.metric.shortLabel)
                     .font(.system(size: 8, weight: .semibold))
                     .foregroundStyle(Palette.wingSecondaryText)
                     .lineLimit(1)
-                Sparkline(values: reading.trend, color: isDimmed ? Palette.wingTrack : color)
-                    .frame(height: Metrics.wingSparklineHeight)
+                Text(displayText)
+                    .font(.system(size: 9, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(isMuted ? Palette.wingSecondaryText : Palette.wingText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(reading.accessibilityText)
         .help(reading.accessibilityText)
     }
 
-    private var isDimmed: Bool {
+    /// 項目ごとに色相をずらす（隣り合う宝石が同じ色にならないように）。
+    private var seed: Double {
+        Double(WingMetric.allCases.firstIndex(of: reading.metric) ?? 0) / Double(WingMetric.allCases.count)
+    }
+
+    /// 数値の文字。電力が取れず稼働だけ分かる ANE は、稼働・待機の文字にする。
+    private var displayText: String {
+        switch reading.gauge {
+        case .activity(let isActive): isActive ? "稼働" : "待機"
+        case .value, .unavailable, .waiting: reading.valueText
+        }
+    }
+
+    private var isMuted: Bool {
         switch reading.gauge {
         case .unavailable, .waiting: true
         case .value, .activity: false
         }
-    }
-
-    /// 項目の色。CPU・GPU・ANE は負荷が上がると黄、さらに上がると赤に変える。
-    private var color: Color {
-        switch reading.level {
-        case .high: Palette.loadHigh
-        case .elevated: Palette.loadElevated
-        case .normal, nil: Palette.color(for: reading.metric)
-        }
-    }
-}
-
-/// 上端から時計回りに満ちるリング。線は枠の内側に収める。
-private struct RingGauge: View {
-    let gauge: WingReading.Gauge
-    let color: Color
-    let text: String
-    private let inset = Metrics.wingRingLineWidth / 2
-
-    var body: some View {
-        ZStack {
-            Circle().inset(by: inset).stroke(Palette.wingTrack, lineWidth: Metrics.wingRingLineWidth)
-            switch gauge {
-            case .value(let f):
-                Circle()
-                    .inset(by: inset)
-                    .trim(from: 0, to: f)
-                    .stroke(color, style: StrokeStyle(lineWidth: Metrics.wingRingLineWidth, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                label(text, color: Palette.wingText)
-            case .activity(let isActive):
-                Circle()
-                    .fill(isActive ? color : Palette.wingTrack)
-                    .frame(width: 6, height: 6)
-            case .unavailable:
-                label(text, color: Palette.wingSecondaryText)
-            case .waiting:
-                EmptyView()
-            }
-        }
-    }
-
-    private func label(_ s: String, color: Color) -> some View {
-        Text(s)
-            .font(.system(size: 8, weight: .semibold).monospacedDigit())
-            .foregroundStyle(color)
-            .lineLimit(1)
-            .minimumScaleFactor(0.7)
-            .padding(.horizontal, Metrics.wingRingLineWidth + 0.5)
-    }
-}
-
-/// 直近の値の小さな折れ線（0〜1、古い順）。欠けた点で線を切る。点が足りないときは右に寄せる。
-struct Sparkline: View {
-    let values: [Double?]
-    let color: Color
-
-    var body: some View {
-        ZStack {
-            SparklineShape(values: values, capacity: WingReading.trendLength, closed: true)
-                .fill(color.opacity(0.25))
-            SparklineShape(values: values, capacity: WingReading.trendLength, closed: false)
-                .stroke(color, style: StrokeStyle(lineWidth: 1.25, lineCap: .round, lineJoin: .round))
-            // 基線（値がずっと 0 でも、ここに波形が出ると分かるように）。
-            Rectangle().fill(Palette.wingTrack).frame(height: 0.5).frame(maxHeight: .infinity, alignment: .bottom)
-        }
-    }
-}
-
-struct SparklineShape: Shape {
-    let values: [Double?]
-    let capacity: Int
-    /// true なら下端まで閉じた面（塗り用）。
-    let closed: Bool
-
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        guard capacity > 1, !values.isEmpty else { return path }
-        let step = rect.width / CGFloat(capacity - 1)
-        let offset = capacity - min(values.count, capacity)
-        var run: [CGPoint] = []
-
-        func flush() {
-            defer { run.removeAll(keepingCapacity: true) }
-            guard let first = run.first, let last = run.last else { return }
-            if closed {
-                guard run.count > 1 else { return }
-                path.move(to: CGPoint(x: first.x, y: rect.maxY))
-                run.forEach { path.addLine(to: $0) }
-                path.addLine(to: CGPoint(x: last.x, y: rect.maxY))
-                path.closeSubpath()
-            } else if run.count == 1 {
-                // 1 点だけなら短い横線にする（点は見えないので）。
-                path.move(to: CGPoint(x: first.x - step / 2, y: first.y))
-                path.addLine(to: CGPoint(x: first.x + step / 2, y: first.y))
-            } else {
-                path.addLines(run)
-            }
-        }
-
-        for (i, v) in values.suffix(capacity).enumerated() {
-            guard let v, v.isFinite else { flush(); continue }
-            let x = rect.minX + CGFloat(offset + i) * step
-            let y = rect.maxY - CGFloat(min(max(v, 0), 1)) * rect.height
-            run.append(CGPoint(x: x, y: y))
-        }
-        flush()
-        return path
     }
 }

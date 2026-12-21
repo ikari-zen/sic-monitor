@@ -11,9 +11,9 @@ private func withTemporaryDefaults(_ body: (UserDefaults) throws -> Void) rethro
     try body(defaults)
 }
 
-@Test func notchMetricsDefaultToCPUAndANE() {
+@Test func notchMetricsDefaultToCPUGPUANEMemory() {
     withTemporaryDefaults { d in
-        #expect(NotchSettingsStore.loadNotchMetrics(from: d) == [.cpu, .ane])
+        #expect(NotchSettingsStore.loadNotchMetrics(from: d) == WingMetric.defaultSelection)
     }
 }
 
@@ -30,9 +30,9 @@ private func withTemporaryDefaults(_ body: (UserDefaults) throws -> Void) rethro
         d.set(["gpu", "bogus"], forKey: NotchSettingsStore.notchMetricsKey)
         #expect(NotchSettingsStore.loadNotchMetrics(from: d) == [.gpu])
         d.set([String](), forKey: NotchSettingsStore.notchMetricsKey)
-        #expect(NotchSettingsStore.loadNotchMetrics(from: d) == [.cpu, .ane])
+        #expect(NotchSettingsStore.loadNotchMetrics(from: d) == WingMetric.defaultSelection)
         d.set("cpu", forKey: NotchSettingsStore.notchMetricsKey)   // 型が違う
-        #expect(NotchSettingsStore.loadNotchMetrics(from: d) == [.cpu, .ane])
+        #expect(NotchSettingsStore.loadNotchMetrics(from: d) == WingMetric.defaultSelection)
     }
 }
 
@@ -40,10 +40,9 @@ private func withTemporaryDefaults(_ body: (UserDefaults) throws -> Void) rethro
 @Test func settingsModelPersistsAndKeepsAtLeastOne() {
     withTemporaryDefaults { d in
         let m = SettingsModel(defaults: d)
-        m.setShown(.gpu, true)
-        #expect(m.notchMetrics == [.cpu, .gpu, .ane])
-        m.setShown(.cpu, false)
-        m.setShown(.gpu, false)
+        m.setShown(.swap, true)
+        #expect(m.notchMetrics == [.cpu, .gpu, .ane, .memory, .swap])
+        for metric: WingMetric in [.cpu, .gpu, .memory, .swap] { m.setShown(metric, false) }
         #expect(m.notchMetrics == [.ane])
         #expect(!m.canHide(.ane))
         #expect(m.canHide(.cpu))
