@@ -35,7 +35,7 @@ func renderGemStrips() throws {
                     Text(row.0).font(.system(size: 9)).foregroundStyle(.gray).frame(width: 70, alignment: .trailing)
                     HStack(spacing: WingLayout.itemSpacing) {
                         ForEach(Array(row.1.enumerated()), id: \.offset) { i, r in
-                            WingItemView(reading: r, pinnedTime: 0.31 + Double(i) * 0.2)
+                            WingItemView(reading: r, pinned: GemPose(turns: GemGeometry.restTurns + Double(i) * 0.11, time: 0.31 + Double(i) * 0.2))
                                 .frame(width: itemWidth)
                         }
                     }
@@ -57,7 +57,7 @@ func renderGemStrips() throws {
             let tiff = try #require(image.tiffRepresentation)
             let rep = try #require(NSBitmapImageRep(data: tiff))
             let png = try #require(rep.representation(using: .png, properties: [:]))
-            try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("gem-strip-v3-\(name)-\(Int(scale))x.png"))
+            try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("gem-spin-\(name)-\(Int(scale))x.png"))
         }
     }
     try write(strip(itemWidth: WingLayout.itemWidth), name: "strip", scales: [1, 2, 4])
@@ -69,7 +69,7 @@ func renderGemStrips() throws {
                                            bottomTrailingRadius: edge == .trailing ? r : 0, topTrailingRadius: 0)
         return HStack(spacing: WingLayout.itemSpacing) {
             ForEach(Array(readings.enumerated()), id: \.offset) { i, r in
-                WingItemView(reading: r, pinnedTime: 0.31 + Double(i) * 0.2).frame(width: WingLayout.itemWidth)
+                WingItemView(reading: r, pinned: GemPose(turns: GemGeometry.restTurns + Double(i) * 0.11, time: 0.31 + Double(i) * 0.2)).frame(width: WingLayout.itemWidth)
             }
         }
         .padding(.leading, edge == .leading ? WingLayout.outerPadding : WingLayout.innerPadding)
@@ -89,4 +89,23 @@ func renderGemStrips() throws {
         .padding(6).background(Color(white: 0.5)).environment(\.colorScheme, .dark)
         try write(band, name: "wings-\(name)", scales: [1, 2, 4])
     }
+
+    // 1 つの宝石を、一定の角度で 8 コマ（回転すると面が入れ替わり、閃く様子）。負荷ごとに行を分ける。
+    let spinRows: [(String, Double, LoadLevel?)] = [("0.0", 0, nil), ("0.35", 0.35, nil), ("0.7", 0.7, nil), ("1.0", 1.0, nil), ("MEM warn", 0.5, .elevated), ("MEM crit", 0.95, .high)]
+    let spin = VStack(alignment: .leading, spacing: 4) {
+        ForEach(Array(spinRows.enumerated()), id: \.offset) { _, row in
+            HStack(spacing: 2) {
+                Text(row.0).font(.system(size: 9)).foregroundStyle(.gray).frame(width: 60, alignment: .trailing)
+                ForEach(0..<8, id: \.self) { k in
+                    let metric: WingMetric = row.2 == nil ? .cpu : .memory
+                    let r = reading(metric, .value(row.1), "", level: row.2)
+                    WingItemView(reading: r, pinned: GemPose(turns: GemGeometry.restTurns + Double(k) / 64, time: 0.4 + Double(k) * 0.13))
+                        .frame(width: WingLayout.itemWidth, height: 32)
+                        .background(Palette.wingBackground)
+                }
+            }
+        }
+    }
+    .padding(8).background(Color(white: 0.12)).environment(\.colorScheme, .dark)
+    try write(spin, name: "frames", scales: [1, 2, 4])
 }

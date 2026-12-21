@@ -73,10 +73,11 @@ enum Palette {
 enum Metrics {
     /// 常駐ビューの 1 項目の中身（幅と余白は WingLayout）。高さ 32pt に上下 4pt の余白を残す。
     /// 宝石の絵の枠（グリントがはみ出せる余白を含む）と、宝石本体の大きさ。
-    static let wingGemCanvas = CGSize(width: 24, height: 16)
-    static let wingGemBody = CGSize(width: 20, height: 14)
+    static let wingGemCanvas = CGSize(width: 26, height: 19)
     static let wingItemInnerSpacing: CGFloat = 0
     static let wingLabelSize: CGFloat = 7
+    /// ラベルの行の高さ。宝石の枠と合わせて、項目の高さ（32pt 以内、上下 2pt 以上の余白）を決める。
+    static let wingLabelHeight: CGFloat = 9
     /// 常駐ビューの外側の角丸。
     static let wingCornerRadius: CGFloat = 8
     /// 設定ウィンドウの幅。
