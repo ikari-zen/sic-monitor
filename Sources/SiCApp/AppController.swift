@@ -35,7 +35,8 @@ final class AppController: NSObject, NSApplicationDelegate {
         notifier.prepare()
         startMonitoring()
         observeSettings()
-        mainWindow.show()
+        // ログイン時の自動起動では、ウィンドウを開かない（ノッチ常駐だけ）。Dock のアイコンのクリックで開ける。
+        if !LaunchOrigin.current { mainWindow.show() }
     }
 
     /// ウィンドウを閉じても、ノッチ常駐を続けるために終了しない。
