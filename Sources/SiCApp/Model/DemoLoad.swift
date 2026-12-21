@@ -24,6 +24,7 @@ extension WingReading {
             var r = self
             r.gauge = .value(fraction)
             r.valueText = String(Int((fraction * 100).rounded()))
+            r.accessibilityText = "\(metric.shortLabel) \(r.valueText)%"
             return r
         case .swap, .disk, .network:
             return self

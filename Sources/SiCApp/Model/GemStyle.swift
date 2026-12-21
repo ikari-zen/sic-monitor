@@ -17,7 +17,7 @@ struct GemStyle: Equatable, Sendable {
     var fire: Double
     /// きらめき（4 方向の星）の数（0〜4）。
     var glintCount: Int
-    /// 瞬きの速さ（周期/秒）。0 なら静止（タイマーを持たない）。
+    /// 瞬きの速さ（周期/秒）。0 なら静止（タイマーを持たない）。動くときは固定値（割合で連続に変えると、位相が毎秒とぶ）。
     var twinkleHz: Double
 
     var isAnimated: Bool { twinkleHz > 0 }
@@ -29,9 +29,8 @@ struct GemStyle: Equatable, Sendable {
     static let minimumBrightness = 0.4
     static let waitingBrightness = 0.2
     static let unavailableBrightness = 0.3
-    /// 瞬きの速さ（周期/秒）: 閾値で minimumTwinkleHz、1.0 で maximumTwinkleHz。
-    static let minimumTwinkleHz = 0.8
-    static let maximumTwinkleHz = 2.6
+    /// 動くときの瞬きの速さ（周期/秒）。割合に依らず固定。強さと数だけが割合で変わる。
+    static let animatedTwinkleHz = 1.6
 
     /// fraction は 0〜1（範囲外・NaN は丸める。nil は 0 とみなす）。state が live 以外のときは fraction を見ない。
     static func make(fraction: Double?, state: State = .live) -> GemStyle {
@@ -45,9 +44,7 @@ struct GemStyle: Equatable, Sendable {
         }
         let f = clamp01(fraction ?? 0)
         let glints = glintThresholds.filter { f >= $0 }.count
-        let hz = f >= animationThreshold
-            ? minimumTwinkleHz + (maximumTwinkleHz - minimumTwinkleHz) * (f - animationThreshold) / (1 - animationThreshold)
-            : 0
+        let hz = f >= animationThreshold ? animatedTwinkleHz : 0
         return GemStyle(brightness: minimumBrightness + (1 - minimumBrightness) * pow(f, 0.9),
                         fire: pow(f, 1.1), glintCount: glints, twinkleHz: hz)
     }

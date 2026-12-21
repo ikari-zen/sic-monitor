@@ -34,8 +34,8 @@ import Testing
     let full = styles.last!
     #expect(full.brightness == 1)
     #expect(full.fire == 1)
-    #expect(full.twinkleHz == GemStyle.maximumTwinkleHz)
-    #expect(styles[2].twinkleHz > 0 && styles[2].twinkleHz < full.twinkleHz)
+    // 瞬きの速さは固定（割合で連続に変えると位相がとぶ）。
+    #expect(styles.dropFirst(2).allSatisfy { $0.twinkleHz == GemStyle.animatedTwinkleHz })
 }
 
 @Test func gemClampsOutOfRangeAndNaN() {
@@ -103,6 +103,22 @@ import Testing
     #expect(DemoLoad.fraction(from: ["--demo-load=nan"]) == nil)
     let r = WingReading.make(.cpu, latest: nil, samples: []).demo(0.5)
     #expect(r.gauge == .value(0.5) && r.valueText == "50")
+    #expect(r.accessibilityText == "CPU 50%")
     let disk = WingReading.make(.disk, latest: nil, samples: [])
     #expect(disk.demo(0.5) == disk)
+}
+
+@Test func twinklePhaseDoesNotJumpWhenFractionMoves() {
+    // 割合が少し動いても、同じ時刻の瞬きの強さは変わらない（速さが割合に依らない）。
+    for t in stride(from: 0.0, through: 120.0, by: 7.3) {
+        let a = GemStyle.make(fraction: 0.50), b = GemStyle.make(fraction: 0.51)
+        #expect(a.twinkleHz == b.twinkleHz)
+        #expect(GemPainter.twinkle(time: t, hz: a.twinkleHz, phase: 0.37) == GemPainter.twinkle(time: t, hz: b.twinkleHz, phase: 0.37))
+    }
+    // 1 コマ（1/12 秒）の間の変化は小さい（ちらつかない）。
+    let hz = GemStyle.animatedTwinkleHz
+    let step = abs(GemPainter.twinkle(time: 1.0 + 1.0 / 12, hz: hz, phase: 0) - GemPainter.twinkle(time: 1.0, hz: hz, phase: 0))
+    #expect(step < 0.8)
+    // 強さは 0.2〜1。
+    #expect((0..<100).allSatisfy { (0.2...1.0).contains(GemPainter.twinkle(time: Double($0) * 0.13, hz: hz, phase: 0.71)) })
 }

@@ -9,6 +9,8 @@ struct GemView: View {
     /// 指定すると、その時刻で止めて描く（確認用の描画）。
     var pinnedTime: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 動き始めた時刻。経過秒を 0 から数えるため（絶対時刻だと桁が大きく、動き始めの色相も定まらない）。
+    @State private var animationStart: Date?
 
     /// 瞬きのコマ間隔（12 fps）。
     static let frameInterval: TimeInterval = 1.0 / 12
@@ -23,9 +25,11 @@ struct GemView: View {
         if let pinnedTime {
             canvas(time: pinnedTime)
         } else if style.isAnimated && !reduceMotion {
-            TimelineView(.periodic(from: .now, by: Self.frameInterval)) { context in
-                canvas(time: context.date.timeIntervalSinceReferenceDate)
+            TimelineView(.animation(minimumInterval: Self.frameInterval)) { context in
+                canvas(time: animationStart.map { max(0, context.date.timeIntervalSince($0)) } ?? 0)
             }
+            .onAppear { animationStart = Date() }
+            .onDisappear { animationStart = nil }
         } else {
             canvas(time: nil)
         }
@@ -175,15 +179,15 @@ enum GemPainter {
 
         // きらめき。
         for glint in glints.prefix(style.glintCount) {
-            let strength: Double
-            if let time {
-                let wave = 0.5 + 0.5 * sin(2 * .pi * (style.twinkleHz * time + glint.phase))
-                strength = 0.2 + 0.8 * wave * wave
-            } else {
-                strength = staticGlint
-            }
+            let strength = time.map { twinkle(time: $0, hz: style.twinkleHz, phase: glint.phase) } ?? staticGlint
             drawGlint(in: &context, at: pt(glint.at), radius: glint.radius * (0.55 + 0.45 * strength), alpha: strength)
         }
+    }
+
+    /// 瞬きの強さ（0.2〜1）。time は動き始めからの経過秒。hz が固定なら、割合が動いても連続。
+    static func twinkle(time: Double, hz: Double, phase: Double) -> Double {
+        let wave = 0.5 + 0.5 * sin(2 * .pi * (hz * time + phase))
+        return 0.2 + 0.8 * wave * wave
     }
 
     /// 4 方向の星。
