@@ -13,11 +13,20 @@ enum Palette {
     static let wingText = Color.white
     /// 常駐ビューのラベルと n/a。黒地で約 10:1（白 70%）。
     static let wingSecondaryText = Color.white.opacity(0.7)
-    /// リングの溝と波形の基線（文字ではない飾り）。
-    static let wingTrack = Color.white.opacity(0.2)
-    /// 負荷が上がったときのゲージの色（常駐ビューはダークの外観で解決する）。
-    static let loadElevated = Color.yellow
-    static let loadHigh = Color.red
+
+    // 宝石（scripts/make-icon.swift のアイコンと同じ色）。16 進は 0xRRGGBB。
+    /// ファイア（分光）: 氷白 → シアン → 青 → 紫 → ピンク（→ 氷白へ戻る環）。
+    static let gemFire: [UInt32] = [0xF5FBFF, 0x9FE6FF, 0x6FA6FF, 0xB59BFF, 0xFFC4EA]
+    /// くすんだ宝石（ファイア 0）の、クラウン・パビリオン・テーブルの 明 → 暗。
+    static let gemDullCrown: (UInt32, UInt32) = (0xE3ECF6, 0xA9BACD)
+    static let gemDullPavilion: (UInt32, UInt32) = (0x93A5BD, 0x3F4B63)
+    static let gemDullTable: (UInt32, UInt32) = (0xFFFFFF, 0xDDE7F2)
+    /// パビリオンの暗い側（ファイアの色にこの割合だけ混ぜて暗くする）。
+    static let gemShade: UInt32 = 0x1E2760
+    /// メモリプレッシャーの赤み: 警告は琥珀、危険は赤。ファイアの色にこれを混ぜる。
+    static let gemWarning: UInt32 = 0xFFB347
+    static let gemCritical: UInt32 = 0xFF4D4D
+    static let gemEdge = Color.white
 
     static let cpu = Color.blue
     static let gpu = Color.purple
@@ -48,10 +57,10 @@ enum Palette {
 
 enum Metrics {
     /// 常駐ビューの 1 項目の中身（幅と余白は WingLayout）。高さ 32pt に上下 4pt の余白を残す。
-    static let wingRingDiameter: CGFloat = 24
-    static let wingRingLineWidth: CGFloat = 3
-    static let wingSparklineHeight: CGFloat = 11
-    static let wingItemInnerSpacing: CGFloat = 4
+    /// 宝石の絵の枠（グリントがはみ出せる余白を含む）と、宝石本体の大きさ。
+    static let wingGemCanvas = CGSize(width: 30, height: 24)
+    static let wingGemBody = CGSize(width: 26, height: 20)
+    static let wingItemInnerSpacing: CGFloat = 3
     /// 常駐ビューの外側の角丸。
     static let wingCornerRadius: CGFloat = 10
     /// 設定ウィンドウの幅。
