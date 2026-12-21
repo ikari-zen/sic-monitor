@@ -30,6 +30,7 @@ final class NotchController: NSObject {
 
     private let model: MetricsModel
     private let openSettings: () -> Void
+    private let showProcesses: (ProcessResource) -> Void
     private let presentation: NotchPresentation
     private let panel: OverlayPanel
     private let hostingView: NSHostingView<NotchRootView>
@@ -37,9 +38,11 @@ final class NotchController: NSObject {
     private var localMonitor: Any?
     private var globalMonitor: Any?
 
-    init(model: MetricsModel, geometry: NotchGeometry, layout: WingLayout, openSettings: @escaping () -> Void) {
+    init(model: MetricsModel, geometry: NotchGeometry, layout: WingLayout, openSettings: @escaping () -> Void,
+         showProcesses: @escaping (ProcessResource) -> Void) {
         self.model = model
         self.openSettings = openSettings
+        self.showProcesses = showProcesses
         let presentation = NotchPresentation(geometry: geometry, layout: layout)
         self.presentation = presentation
         self.panel = OverlayPanel(contentRect: geometry.collapsedPanelFrame)
@@ -187,7 +190,12 @@ final class NotchController: NSObject {
 
     private func makeActions() -> DetailActions {
         DetailActions(togglePin: { [weak self] in self?.togglePinned() },
-                      quit: { NSApp.terminate(nil) })
+                      quit: { NSApp.terminate(nil) },
+                      showProcesses: { [weak self] resource in
+                          // 詳細パネルは閉じて、メインウィンドウでプロセスの一覧を見せる。
+                          self?.setExpanded(false)
+                          self?.showProcesses(resource)
+                      })
     }
 }
 

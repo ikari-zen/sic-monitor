@@ -145,3 +145,16 @@ private func waitUntil(timeout: Duration = .seconds(5), _ condition: @MainActor 
     m.shutdown()
     #expect(await waitUntil { ownNettopCount() == 0 })
 }
+
+/// ノッチの詳細パネルからのクリックは、今どの画面でも、そのリソースの詳細へ直接行く。
+@MainActor
+@Test func jumpGoesStraightToTheRequestedDetail() {
+    let model = ProcessModel()
+    model.jump(to: .gpu)
+    #expect(model.route == .detail(.gpu))
+    model.jump(to: .cpu)
+    #expect(model.route == .detail(.cpu))
+    model.goBack()
+    #expect(model.route == .overview)
+    model.shutdown()
+}

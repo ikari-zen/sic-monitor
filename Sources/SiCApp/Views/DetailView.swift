@@ -6,6 +6,8 @@ import SwiftUI
 struct DetailActions {
     var togglePin: (() -> Void)?
     var quit: () -> Void
+    /// 節のクリック（そのリソースを使っているプロセスを見る）。nil なら節はクリックできない。
+    var showProcesses: ((ProcessResource) -> Void)?
 }
 
 /// 詳細パネル。外枠と操作ボタンだけ Liquid Glass、数値とグラフは不透明な地の上に置く。
@@ -53,7 +55,7 @@ struct DetailView: View {
         .padding(.horizontal, 4)
     }
 
-    private var content: some View { DetailContent(model: model) }
+    private var content: some View { DetailContent(model: model, onSelect: actions.showProcesses) }
 }
 
 /// 詳細の中身（各項目の数値とグラフ）。ノッチの詳細パネルとメインウィンドウで共有する。
@@ -146,15 +148,15 @@ private struct CPUSection: View {
                 } else {
                     Unavailable(reason: error)
                 }
+                UsageChart(samples: samples, kind: .cpu)
             }
             .selectable(.cpu, onSelect)
             VStack(alignment: .leading, spacing: 6) {
                 SectionTitle(title: "GPU", trailing: gpu.map { MetricFormat.percent($0.deviceUtilization) })
                 if gpu == nil { Unavailable(reason: gpuError) }
+                UsageChart(samples: samples, kind: .gpu)
             }
             .selectable(.gpu, onSelect)
-            UsageChart(samples: samples)
-                .selectable(.cpu, onSelect)
         }
     }
 }
@@ -313,27 +315,26 @@ private struct NetworkSection: View {
 
 // MARK: - Charts
 
-/// CPU と GPU の使用率（0〜100%）の直近 60 秒。
+/// CPU または GPU の使用率（0〜100%）の直近 60 秒。節ごとに 1 つ（クリック先を取り違えないため、重ねない）。
 private struct UsageChart: View {
-    let samples: [HistorySample]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Legend(items: [("CPU", Palette.cpu), ("GPU", Palette.gpu)])
-            chart
-        }
+    enum Kind {
+        case cpu, gpu
+        var name: String { self == .cpu ? "CPU" : "GPU" }
+        var color: Color { self == .cpu ? Palette.cpu : Palette.gpu }
+        var value: KeyPath<HistorySample, Double?> { self == .cpu ? \.cpu : \.gpu }
     }
+
+    let samples: [HistorySample]
+    let kind: Kind
+
+    var body: some View { chart }
 
     private var chart: some View {
         Chart {
             ForEach(samples) { s in
-                if let v = s.cpu {
-                    LineMark(x: .value("時刻", s.time), y: .value("使用率", v), series: .value("系列", "CPU"))
-                        .foregroundStyle(Palette.cpu)
-                }
-                if let v = s.gpu {
-                    LineMark(x: .value("時刻", s.time), y: .value("使用率", v), series: .value("系列", "GPU"))
-                        .foregroundStyle(Palette.gpu)
+                if let v = s[keyPath: kind.value] {
+                    LineMark(x: .value("時刻", s.time), y: .value("使用率", v), series: .value("系列", kind.name))
+                        .foregroundStyle(kind.color)
                 }
             }
         }
