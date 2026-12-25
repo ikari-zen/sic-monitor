@@ -22,7 +22,8 @@ final class MainWindowController {
         self.model = model
     }
 
-    func show() {
+    func show(reason: String) {
+        AppLog.event("mainWindow.show reason=\(reason) wasVisible=\(window?.isVisible ?? false)")
         let window = self.window ?? makeWindow()
         self.window = window
         if !window.isVisible, window.frameAutosaveName.isEmpty { window.center() }
@@ -34,7 +35,7 @@ final class MainWindowController {
     /// そのリソースのプロセス一覧を、メインウィンドウで開く。
     func showProcesses(_ resource: ProcessResource) {
         processModel.jump(to: resource)
-        show()
+        show(reason: "showProcesses")
     }
 
     /// アプリ終了時。取得を止め、nettop の子プロセスを残さない。

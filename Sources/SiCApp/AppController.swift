@@ -18,6 +18,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     private var settingsTask: Task<Void, Never>?
     private var notch: NotchController?
     private var statusItem: StatusItemController?
+    private var heartbeatTask: Task<Void, Never>?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
 
     init(arguments: [String]) {
@@ -36,7 +37,36 @@ final class AppController: NSObject, NSApplicationDelegate {
         startMonitoring()
         observeSettings()
         // ログイン時の自動起動では、ウィンドウを開かない（ノッチ常駐だけ）。Dock のアイコンのクリックで開ける。
-        if !LaunchOrigin.current { mainWindow.show() }
+        AppLog.event("launch loginLaunch=\(LaunchOrigin.current)")
+        if !LaunchOrigin.current { mainWindow.show(reason: "launch") }
+        observeDiagnostics()
+    }
+
+    /// 診断ログ。ウィンドウの出入りと、アプリのアクティブ化と、10 分ごとの状態。
+    private func observeDiagnostics() {
+        let center = NotificationCenter.default
+        let names: [Notification.Name] = [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification]
+        for name in names {
+            observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { note in
+                AppLog.event("app \(note.name.rawValue)")
+            }))
+        }
+        observers.append((center, center.addObserver(forName: NSWindow.didChangeOcclusionStateNotification, object: nil, queue: .main) { note in
+            let object = SendableBox(note.object)
+            MainActor.assumeIsolated {
+                guard let window = object.value as? NSWindow else { return }
+                let kind = String(describing: type(of: window))
+                let visible = window.occlusionState.contains(.visible)
+                let size = "\(Int(window.frame.width))x\(Int(window.frame.height))"
+                AppLog.event("window occlusion kind=\(kind) visible=\(visible) size=\(size) level=\(window.level.rawValue)")
+            }
+        }))
+        heartbeatTask = Task { [weak self] in
+            while !Task.isCancelled {
+                if let self { AppLog.heartbeat(historyCount: self.model.samples.count) }
+                try? await Task.sleep(for: .seconds(600))
+            }
+        }
     }
 
     /// ウィンドウを閉じても、ノッチ常駐を続けるために終了しない。
@@ -44,11 +74,12 @@ final class AppController: NSObject, NSApplicationDelegate {
 
     /// Dock のアイコンのクリックで、閉じていたメインウィンドウを開く。
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { mainWindow.show() }
+        AppLog.event("reopen hasVisibleWindows=\(flag)")
+        if !flag { mainWindow.show(reason: "reopen") }
         return true
     }
 
-    @objc private func showMainWindow(_ sender: Any?) { mainWindow.show() }
+    @objc private func showMainWindow(_ sender: Any?) { mainWindow.show(reason: "menu") }
     @objc private func showSettings(_ sender: Any?) { openSettings() }
 
     /// 最低限のメニュー（アプリ名・ウィンドウ）。⌘Q で終了、⌘W でウィンドウを閉じる、⌘, で設定。
@@ -86,6 +117,7 @@ final class AppController: NSObject, NSApplicationDelegate {
         mainWindow.shutdown()
         streamTask?.cancel()
         settingsTask?.cancel()
+        heartbeatTask?.cancel()
         for (center, token) in observers { center.removeObserver(token) }
         observers.removeAll()
         notch?.close()
@@ -115,6 +147,7 @@ final class AppController: NSObject, NSApplicationDelegate {
     }
 
     private func openSettings() {
+        AppLog.event("settingsWindow.show")
         settingsWindow.show()
     }
 
@@ -155,4 +188,10 @@ final class AppController: NSObject, NSApplicationDelegate {
             }
         }
     }
+}
+
+/// 通知の object（メインスレッドでしか触らない）を、`queue: .main` のクロージャ内で包んで渡すための箱。
+private struct SendableBox: @unchecked Sendable {
+    let value: Any?
+    init(_ value: Any?) { self.value = value }
 }
