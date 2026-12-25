@@ -9,6 +9,9 @@ struct MainWindowView: View {
     var body: some View {
         Group {
             switch processModel.route {
+            case .overview where !processModel.isWindowVisible:
+                // 見えていない間は中身を作らない（毎秒グラフを作り直さない）。
+                Color.clear
             case .overview:
                 ScrollView {
                     DetailContent(model: model, onSelect: processModel.open)

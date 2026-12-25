@@ -315,6 +315,22 @@ private struct NetworkSection: View {
 
 // MARK: - Charts
 
+/// グラフの 1 点。値が nil のサンプルは、描く前に取り除く。
+/// `ForEach` の中で `if let` を使うと、Swift Charts（macOS 27）が項目の入れ替わりのたびに内部のノードを解放せず、
+/// 毎秒数十 KB ずつ増えて約 20 時間で落ちる（実測）。ここで配列にしてから渡す。
+struct ChartPoint: Identifiable, Equatable {
+    let time: Date
+    let value: Double
+    var id: Date { time }
+
+    static func points(_ samples: [HistorySample], _ keyPath: KeyPath<HistorySample, Double?>) -> [ChartPoint] {
+        samples.compactMap { sample in
+            guard let value = sample[keyPath: keyPath], value.isFinite else { return nil }
+            return ChartPoint(time: sample.time, value: value)
+        }
+    }
+}
+
 /// CPU または GPU の使用率（0〜100%）の直近 60 秒。節ごとに 1 つ（クリック先を取り違えないため、重ねない）。
 private struct UsageChart: View {
     enum Kind {
@@ -331,11 +347,9 @@ private struct UsageChart: View {
 
     private var chart: some View {
         Chart {
-            ForEach(samples) { s in
-                if let v = s[keyPath: kind.value] {
-                    LineMark(x: .value("時刻", s.time), y: .value("使用率", v), series: .value("系列", kind.name))
-                        .foregroundStyle(kind.color)
-                }
+            ForEach(ChartPoint.points(samples, kind.value)) { p in
+                LineMark(x: .value("時刻", p.time), y: .value("使用率", p.value), series: .value("系列", kind.name))
+                    .foregroundStyle(kind.color)
             }
         }
         .chartYScale(domain: 0...1)
@@ -357,11 +371,9 @@ private struct MemoryChart: View {
 
     var body: some View {
         Chart {
-            ForEach(samples) { s in
-                if let v = s.memoryUsed {
-                    LineMark(x: .value("時刻", s.time), y: .value("使用率", v), series: .value("系列", "メモリ"))
-                        .foregroundStyle(Palette.memory)
-                }
+            ForEach(ChartPoint.points(samples, \.memoryUsed)) { p in
+                LineMark(x: .value("時刻", p.time), y: .value("使用率", p.value), series: .value("系列", "メモリ"))
+                    .foregroundStyle(Palette.memory)
             }
         }
         .chartYScale(domain: 0...1)
@@ -409,11 +421,9 @@ private struct RateChart: View {
     private var chart: some View {
         Chart {
             ForEach(series, id: \.name) { item in
-                ForEach(samples) { s in
-                    if let v = s[keyPath: item.value] {
-                        LineMark(x: .value("時刻", s.time), y: .value("値", v), series: .value("系列", item.name))
-                            .foregroundStyle(item.color)
-                    }
+                ForEach(ChartPoint.points(samples, item.value)) { p in
+                    LineMark(x: .value("時刻", p.time), y: .value("値", p.value), series: .value("系列", item.name))
+                        .foregroundStyle(item.color)
                 }
             }
         }
