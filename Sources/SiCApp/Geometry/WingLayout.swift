@@ -6,9 +6,9 @@ import CoreGraphics
 /// 片側の幅は項目数から決め、その側の auxiliary 領域の幅に収まらない項目は落とす。
 struct WingLayout: Equatable, Sendable {
     /// 1 項目の幅（宝石 + その下のラベル）。
-    static let itemWidth: CGFloat = 30
+    static let itemWidth: CGFloat = 27
     /// 項目どうしのすき間。
-    static let itemSpacing: CGFloat = 6
+    static let itemSpacing: CGFloat = 1
     /// 外側（画面の端の側）の余白。外側の下の角丸に掛からないように広めにする。
     static let outerPadding: CGFloat = 8
     /// ノッチの側の余白。
