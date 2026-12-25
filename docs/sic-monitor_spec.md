@@ -53,7 +53,7 @@ macOS（Apple Silicon、検証環境: M4 MacBook Pro）向けの軽量なネイ�
    - 土台は AppKit の `NSPanel`（ボーダーレス、`.nonactivatingPanel`、`canBecomeKey=false`、全スペース表示）。ウィンドウレベルは `mainMenu+3`（レベル値 27。`mainMenu`=24、`statusBar`=25 より上）。boring.notch は同じ構成（`canBecomeKey=false`、`collectionBehavior` は `[.fullScreenAuxiliary, .stationary, .canJoinAllSpaces, .ignoresCycle]`）で、これを出発点にする。全画面アプリ上・ロック画面での表示は未検証。titled ウィンドウだとメニューバーの下に押し下げられた（確認エージェントの実測）。
    - ノッチ画面の選び方: `NSScreen.main` は内蔵画面とは限らない。`NSScreen.screens` から `auxiliaryTopLeftArea != nil` の画面を選び、`didChangeScreenParametersNotification` で再計算する。ノッチ幅 = `auxiliaryTopRightArea.minX − auxiliaryTopLeftArea.maxX`、高さ = `safeAreaInsets.top`（実測: 幅 185pt、高 32pt、メニューバー 33pt）。`auxiliaryTop*Area` は `NSRect?`（ノッチなしの画面では nil）。
    - **外部ディスプレイ（ノッチなし）時**は、メニューバーアイテム（`NSStatusItem`）または画面上部中央のピル型フローティングパネルへフォールバック。macOS 27 では `NSStatusItem.expandedInterfaceDelegate` が使える（ヘッダーで確認のみ。実行は未確認）。
-   - ホバー／クリックで詳細パネル（SwiftUI + `GlassEffectContainer` + Swift Charts）を展開。
+   - クリックで詳細パネル（ホバーでは開かない）（SwiftUI + `GlassEffectContainer` + Swift Charts）を展開。
    - Liquid Glass は操作層・パネル枠に限定し、数値やグラフのコンテンツ層は二重透過させず可読性（コントラスト比 4.5:1 以上。WCAG 2.x SC 1.4.3 の通常テキスト）を確保する（HIG も「コンテンツ層に使わない」）。
    - 監視アプリ自身の負荷を抑えるため、更新間隔は **0.5〜1.0 秒**に留める。パネルが閉じている間は間隔を伸ばす、`Timer` の tolerance を使う、など（推測。実測で決める）。
    - 常駐とログイン時の起動は `SMAppService.mainApp`（実装済み。2026-12-21、ad-hoc 署名の `~/Applications/SiC Monitor.app` で登録が通り、システムの項目一覧で enabled を確認。設定画面のトグルと `scripts/install.sh` の既定で登録・解除できる。再ビルドで署名が変わったときに外れるかは未確認）。Dock にアイコンを出し、起動時にメインウィンドウを開く通常のアプリ（`LSUIElement` は使わない。2026-12-21 ユーザー決定）。ウィンドウを閉じてもノッチ常駐は続く。
