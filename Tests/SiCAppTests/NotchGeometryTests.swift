@@ -91,10 +91,10 @@ private let builtInRight = CGRect(x: 848.5, y: 950, width: 663.5, height: 32)
 
 @Test func wingWidthGrowsWithItemCount() {
     #expect(WingLayout.width(forItemCount: 0) == 0)
-    // 余白 10 + 6、項目 60、すき間 8。
-    #expect(WingLayout.width(forItemCount: 1) == 42)
-    #expect(WingLayout.width(forItemCount: 2) == 78)
-    #expect(WingLayout.width(forItemCount: 3) == 114)
+    // 余白 8 + 4、項目 27、すき間 1。
+    #expect(WingLayout.width(forItemCount: 1) == 39)
+    #expect(WingLayout.width(forItemCount: 2) == 67)
+    #expect(WingLayout.width(forItemCount: 3) == 95)
 }
 
 @Test func wingCapacityIsTheInverseOfWidth() {
@@ -126,8 +126,8 @@ private let builtInRight = CGRect(x: 848.5, y: 950, width: 663.5, height: 32)
         [.init(frame: builtInFrame, auxiliaryTopLeft: builtInLeft, auxiliaryTopRight: builtInRight, safeAreaTop: 32)],
         selection: WingMetric.allCases))
     #expect(g.layout.left.count + g.layout.right.count == 7)
-    #expect(g.geometry.leftWing.width == 150)
-    #expect(g.geometry.rightWing.width == 114)
+    #expect(g.geometry.leftWing.width == 123)
+    #expect(g.geometry.rightWing.width == 95)
     #expect(g.geometry.leftWing.maxX == g.geometry.notch.minX)
     #expect(g.geometry.rightWing.minX == g.geometry.notch.maxX)
 }
