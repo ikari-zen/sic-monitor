@@ -42,7 +42,7 @@ final class SettingsModel {
 
     func isShown(_ metric: WingMetric) -> Bool { notchMetrics.contains(metric) }
 
-    /// 最後の 1 つは外せない（ノッチ付近に、ホバーとクリックを受ける見える領域を残すため）。
+    /// 最後の 1 つは外せない（ノッチ付近に、クリックを受ける見える領域を残すため）。
     func canHide(_ metric: WingMetric) -> Bool { !(notchMetrics == [metric]) }
 
     func setShown(_ metric: WingMetric, _ shown: Bool) {

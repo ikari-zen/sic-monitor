@@ -20,21 +20,15 @@ final class NotchPresentation {
     }
 }
 
-/// ノッチの両脇の常駐ビューと、ホバー/クリックで開く詳細パネルを受け持つ。
+/// ノッチの両脇の常駐ビューと、クリックで開く詳細パネルを受け持つ。ホバーでは開かない。
 @MainActor
 final class NotchController: NSObject {
-    /// ホバーしてから開くまで（通りすがりで開かないように）。
-    private static let hoverOpenDelay: Duration = .milliseconds(150)
-    /// 離れてから閉じるまで（パネルの縁を行き来しても閉じないように）。
-    private static let hoverCloseDelay: Duration = .milliseconds(350)
-
     private let model: MetricsModel
     private let openSettings: () -> Void
     private let showProcesses: (ProcessResource) -> Void
     private let presentation: NotchPresentation
     private let panel: OverlayPanel
     private let hostingView: NSHostingView<NotchRootView>
-    private var hoverTask: Task<Void, Never>?
     private var localMonitor: Any?
     private var globalMonitor: Any?
 
@@ -53,7 +47,6 @@ final class NotchController: NSObject {
         // ウィンドウの大きさはこちらで決める。SwiftUI の理想の大きさに合わせて動かさない。
         hostingView.sizingOptions = []
         let container = HoverTrackingView(content: hostingView)
-        container.onHoverChange = { [weak self] inside in self?.hoverChanged(inside) }
         panel.contentView = container
         installEventMonitors()
     }
@@ -64,7 +57,6 @@ final class NotchController: NSObject {
     }
 
     func close() {
-        hoverTask?.cancel()
         if let localMonitor { NSEvent.removeMonitor(localMonitor) }
         if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
         localMonitor = nil
@@ -110,25 +102,6 @@ final class NotchController: NSObject {
         }
         presentation.panelFrame = frame
         panel.setFrame(frame, display: true)
-    }
-
-    private func hoverChanged(_ inside: Bool) {
-        hoverTask?.cancel()
-        if inside {
-            guard !presentation.isExpanded else { return }
-            hoverTask = Task { [weak self] in
-                try? await Task.sleep(for: Self.hoverOpenDelay)
-                guard !Task.isCancelled else { return }
-                self?.setExpanded(true)
-            }
-        } else {
-            guard presentation.isExpanded, !presentation.isPinned else { return }
-            hoverTask = Task { [weak self] in
-                try? await Task.sleep(for: Self.hoverCloseDelay)
-                guard !Task.isCancelled, let self, !self.presentation.isPinned else { return }
-                self.setExpanded(false)
-            }
-        }
     }
 
     // MARK: - クリック
