@@ -76,19 +76,19 @@ enum PSCommand {
                 pad(Renderer.rate(p.diskWriteBytesPerSec), 12),
                 pad(String(format: "%.2f W", p.energyWatts), 8),
             ]
-            lines.append(cols.joined(separator: " ") + "  " + p.name)
+            lines.append(cols.joined(separator: " ") + "  " + p.name.sanitizedForTerminal)
         }
         lines.append("読めないプロセス \(s.unreadableCount) 件")
         return lines
     }
 
     static func renderGPU(_ s: GPUProcessSnapshot) -> [String] {
-        ["     PID    GPU%  NAME"] + s.processes.map { String(format: "%8d %7.1f  %@", $0.pid, $0.gpuPercent, $0.name) }
+        ["     PID    GPU%  NAME"] + s.processes.map { String(format: "%8d %7.1f  ", $0.pid, $0.gpuPercent) + $0.name.sanitizedForTerminal }
     }
 
     static func renderNetwork(_ s: NetworkProcessSnapshot) -> [String] {
         ["     PID           IN          OUT  NAME"] + s.processes.map {
-            String(format: "%8d", $0.pid) + " " + pad(Renderer.rate($0.rxBytesPerSec), 12) + " " + pad(Renderer.rate($0.txBytesPerSec), 12) + "  " + $0.name
+            String(format: "%8d", $0.pid) + " " + pad(Renderer.rate($0.rxBytesPerSec), 12) + " " + pad(Renderer.rate($0.txBytesPerSec), 12) + "  " + $0.name.sanitizedForTerminal
         }
     }
 
@@ -98,7 +98,7 @@ enum PSCommand {
                      "     PID  ANE-MEM  OPEN  NAME"]
         for p in s.processes {
             let mem = p.neuralFootprintBytes.map { megabytes($0) } ?? "—"
-            lines.append(String(format: "%8d", p.pid) + " " + pad(mem, 8) + "  " + (p.hasClientOpen.map { $0 ? "yes" : "-" } ?? "?") + "   " + p.name)
+            lines.append(String(format: "%8d", p.pid) + " " + pad(mem, 8) + "  " + (p.hasClientOpen.map { $0 ? "yes" : "-" } ?? "?") + "   " + p.name.sanitizedForTerminal)
         }
         lines.append("読めないプロセス \(s.unreadableCount) 件")
         return lines

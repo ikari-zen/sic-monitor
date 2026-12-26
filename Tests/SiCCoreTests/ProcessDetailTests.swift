@@ -188,7 +188,7 @@ struct NettopChildTests {
     @Test func nettopWrapperExitsWhenParentSideStdinCloses() async throws {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: NettopLauncher.shell)
-    p.arguments = NettopLauncher.arguments
+    p.arguments = NettopLauncher.arguments()
     let stdin = Pipe()
     p.standardInput = stdin
     p.standardOutput = FileHandle.nullDevice

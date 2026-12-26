@@ -48,14 +48,23 @@ enum NettopParser {
 }
 
 /// nettop を包む sh のスクリプト。引数は nettop に渡る。
+/// - nettop は絶対パスで起動する（PATH 上の偽物を実行しない）。
 /// - 標準入力（親が持つパイプ）が EOF になる = 親が止めた・死んだとき、nettop を kill して終わる。
 ///   疑似端末の master が閉じても nettop には SIGHUP が届かない（制御端末ではない）ので、パイプで親の死を見る。
+///   パイプの監視は裏のサブシェルで行い、sh 本体は `wait` で nettop の終了を待つ。
+///   これで nettop が自分で終わったときも sh が終わり、疑似端末の master に EOF が届いて再起動の判断ができる。
 /// - TERM / HUP / INT でも nettop を kill して終わる。
 enum NettopLauncher {
     static let shell = "/bin/sh"
-    static let script = #"nettop "$@" & N=$!; trap 'kill $N 2>/dev/null' EXIT; trap 'exit 0' TERM HUP INT; while read -r _; do :; done"#
+    static let nettopPath = "/usr/bin/nettop"
+    static func script(nettop: String) -> String {
+        #"\#(nettop) "$@" & N=$!; (while read -r _; do :; done; kill $N 2>/dev/null) <&0 & W=$!; "#
+            + #"trap 'kill $N $W 2>/dev/null' EXIT; trap 'exit 0' TERM HUP INT; wait $N"#
+    }
     static let nettopArguments = ["-P", "-L", "0", "-s", "1", "-J", "bytes_in,bytes_out"]
-    static var arguments: [String] { ["-c", script, "sh"] + nettopArguments }
+    static func arguments(nettop: String = nettopPath, nettopArguments: [String] = nettopArguments) -> [String] {
+        ["-c", script(nettop: nettop), "sh"] + nettopArguments
+    }
 }
 
 /// 起動した子プロセスを、どのスレッドからでも止められるように持つ箱。
@@ -182,7 +191,7 @@ public actor NetworkProcessCollector {
     private func launch() throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: NettopLauncher.shell)
-        process.arguments = NettopLauncher.arguments
+        process.arguments = NettopLauncher.arguments()
         // パイプだと nettop の stdout が 4 KB ごとのまとめ書きになり、ブロックが数秒遅れて塊で届く（実機で確認）。
         // 疑似端末にすると行ごとに出るので、到着時刻を測定時刻として使える。
         var master: Int32 = -1, slave: Int32 = -1
